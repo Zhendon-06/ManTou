@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,6 +24,43 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class LinuxWorkspaceDiskInstrumentedTest {
+    @Test
+    fun manualShellAndFileActionsShareThePersistentDisk() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scratch = Files.createTempDirectory(context.cacheDir.toPath(), "linux-shell-").toFile()
+        val disk = LinuxWorkspaceDisk.DiskStore(File(scratch, "test.db"))
+        suspend fun call(action: String, path: String, args: Map<String, Any> = emptyMap()) =
+            AndroidLinuxWorkspace.runDisk(context, disk, args + mapOf("action" to action, "path" to path))
+        suspend fun shell(path: String, script: String) = call("shell", path, mapOf("script" to script)).requireSuccess()
+
+        try {
+            call("create", "source", mapOf("directory" to true)).requireSuccess()
+            call("create", "source/空 文件.txt", mapOf("directory" to false)).requireSuccess()
+            assertNotEquals(0, call("create", "source/空 文件.txt", mapOf("directory" to false)).exitCode)
+
+            val first = shell(".", "cd source; echo created > '空 文件.txt'; pwd; false")
+            assertEquals(1, first.commandExitCode)
+            assertEquals("source", first.directory)
+            assertEquals("/workspace/source", first.log.trim())
+            val next = shell(checkNotNull(first.directory), "cat '空 文件.txt'; exit 124")
+            assertEquals(124, next.commandExitCode)
+            assertEquals("created", next.log.trim())
+
+            assertNotEquals(0, call("copy", "source", mapOf("destination" to "source/inside")).exitCode)
+            call("copy", "source", mapOf("destination" to "copy")).requireSuccess()
+            assertNotEquals(0, call("move", "source", mapOf("destination" to "copy")).exitCode)
+            call("move", "copy/空 文件.txt", mapOf("destination" to "source/moved.txt")).requireSuccess()
+            call("copy", "source/moved.txt", mapOf("destination" to "copy/renamed.txt")).requireSuccess()
+            call("remove", "source", mapOf("recursive" to true)).requireSuccess()
+            val catalog = withContext(Dispatchers.IO) { checkNotNull(disk.catalog()) }
+            assertEquals(setOf("copy", "copy/renamed.txt"), catalog.map { it.asJsonObject["path"].asString }.toSet())
+            assertEquals("created\n", String(checkNotNull(call("read", "copy/renamed.txt").requireSuccess().output)))
+        } finally {
+            disk.close()
+            scratch.deleteRecursively()
+        }
+    }
+
     @Test
     fun freshAndExistingDisksGetTheBundledWorkspace() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

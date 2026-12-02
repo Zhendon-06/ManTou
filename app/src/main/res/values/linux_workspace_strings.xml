@@ -22,4 +22,19 @@
     <string name="linux_file_exported">文件已导出</string>
     <string name="linux_file_export_error">导出失败：%1$s</string>
     <string name="linux_file_back">返回工作区</string>
+    <string name="linux_shell_short_title">Shell</string>
+    <string name="linux_shell_title">Linux Shell</string>
+    <string name="linux_shell_hint">输入 Shell 命令</string>
+    <string name="linux_shell_initial_output">试试 pwd、ls -la 或 cd 目录名</string>
+    <string name="linux_shell_run">运行</string>
+    <string name="linux_shell_stop">停止</string>
+    <string name="linux_shell_clear">清屏</string>
+    <string name="linux_shell_loading">正在准备 Linux Shell…</string>
+    <string name="linux_shell_running">正在运行…</string>
+    <string name="linux_shell_stopped">已停止</string>
+    <string name="linux_shell_exit_code">退出码 %1$d</string>
+    <string name="linux_shell_error">执行失败：%1$s</string>
+    <string name="linux_shell_timeout">命令执行超时，工作区更改已撤销。</string>
+    <string name="linux_shell_root_fallback">原目录已不存在，已回到 Linux 工作区根目录。</string>
+    <string name="linux_file_actions">%1$s的文件操作</string>
 </resources>

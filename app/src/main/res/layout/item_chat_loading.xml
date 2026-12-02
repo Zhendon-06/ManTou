@@ -14,11 +14,10 @@
         android:id="@+id/ivAvatar"
         android:layout_width="36dp"
         android:layout_height="36dp"
-        android:background="@android:color/transparent"
+        android:background="@drawable/bg_glass_circle"
         android:contentDescription="@string/app_name"
         android:padding="6dp"
         android:src="@drawable/mantou"
-        android:tag="glass:circle"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 

@@ -53,6 +53,11 @@ internal object LinuxWorkspaceDisk {
     fun resolve(scope: String, relativePath: String): String =
         if (relativePath == ".") scope else "$scope/$relativePath".also { relative(it) }
 
+    fun childPath(directory: String, name: String): String {
+        require(name.isNotBlank() && '/' !in name && name != ".") { "请输入有效的名称" }
+        return resolve(directory, name)
+    }
+
     private fun store(context: Context): DiskStore = store ?: synchronized(this) {
         store ?: DiskStore(File(context.noBackupFilesDir, "linux_workspace.db")).also { store = it }
     }
@@ -125,6 +130,19 @@ internal object LinuxWorkspaceDisk {
 
     suspend fun read(context: Context, path: String): ByteArray =
         checkNotNull(request(context, "read", path).requireSuccess().output)
+
+    suspend fun transfer(context: Context, source: String, target: String, move: Boolean) {
+        request(context, if (move) "move" else "copy", source, mapOf(
+            "destination" to relative(target)
+        )).requireSuccess()
+    }
+
+    suspend fun runShell(context: Context, directory: String, script: String): LinuxWorkspaceResult {
+        require(script.isNotBlank() && script.toByteArray().size <= 32 * 1024 && '\u0000' !in script) {
+            "命令不能为空或超过 32 KiB"
+        }
+        return request(context, "shell", directory, mapOf("script" to script))
+    }
 
     suspend fun runProject(context: Context, path: String, job: LinuxWorkspaceJob): LinuxWorkspaceResult =
         request(context, "run_project", path, mapOf(

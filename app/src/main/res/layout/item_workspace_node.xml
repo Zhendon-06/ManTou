@@ -50,4 +50,12 @@
         android:layout_height="24dp"
         android:layout_marginStart="10dp"
         android:contentDescription="@null" />
+
+    <ImageButton
+        android:id="@+id/ivNodeActions"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:src="@drawable/ic_more_vert"
+        android:visibility="gone" />
 </LinearLayout>

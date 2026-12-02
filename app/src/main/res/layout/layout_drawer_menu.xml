@@ -6,7 +6,7 @@
     android:layout_width="320dp"
     android:layout_height="match_parent"
     android:layout_gravity="start"
-    android:background="@android:color/transparent"
+    android:background="@drawable/bg_glass_sheet"
     android:clickable="true"
     android:focusable="false"
     android:importantForAccessibility="no"
@@ -14,8 +14,7 @@
     android:paddingStart="18dp"
     android:paddingTop="28dp"
     android:paddingEnd="18dp"
-    android:paddingBottom="18dp"
-    android:tag="glass:sheet">
+    android:paddingBottom="18dp">
 
     <LinearLayout
         android:id="@+id/drawerTopActions"

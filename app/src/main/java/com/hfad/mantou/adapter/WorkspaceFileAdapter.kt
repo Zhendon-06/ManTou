@@ -6,18 +6,21 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.hfad.mantou.R
 import com.hfad.mantou.databinding.ItemWorkspaceNodeBinding
 import com.hfad.mantou.utils.AgentWorkspace
 import com.hfad.mantou.utils.WorkspaceNode
+import com.hfad.mantou.utils.linux.LinuxWorkspaceDisk
 import com.hfad.mantou.utils.project.ConversationWorkspace
 import java.util.Locale
 
 class WorkspaceFileAdapter(
     private val onFileClick: (WorkspaceNode) -> Unit,
     private val onFileLongClick: (WorkspaceNode) -> Boolean = { false },
-    private val onDirectoryClick: ((WorkspaceNode) -> Unit)? = null
+    private val onDirectoryClick: ((WorkspaceNode) -> Unit)? = null,
+    private val onLinuxActions: ((WorkspaceNode) -> Unit)? = null
 ) : RecyclerView.Adapter<WorkspaceFileAdapter.WorkspaceNodeViewHolder>() {
 
     private val roots = mutableListOf<WorkspaceNode>()
@@ -171,8 +174,17 @@ class WorkspaceFileAdapter(
                     onFileClick(node)
                 }
             }
+            val actions = onLinuxActions?.takeIf { LinuxWorkspaceDisk.isPath(node.displayPath) }
+            binding.ivNodeActions.isVisible = actions != null
+            binding.ivNodeActions.contentDescription = binding.root.context.getString(R.string.linux_file_actions, node.name)
+            binding.ivNodeActions.setOnClickListener { actions?.invoke(node) }
             binding.root.setOnLongClickListener {
-                !node.isDirectory && onFileLongClick(node)
+                if (actions != null) {
+                    actions(node)
+                    true
+                } else {
+                    !node.isDirectory && onFileLongClick(node)
+                }
             }
         }
 
@@ -181,6 +193,7 @@ class WorkspaceFileAdapter(
             val secondaryColor = ColorUtils.setAlphaComponent(textColor, 184)
             binding.ivNodeIcon.imageTintList = ColorStateList.valueOf(secondaryColor)
             binding.ivNodeChevron.imageTintList = ColorStateList.valueOf(secondaryColor)
+            binding.ivNodeActions.imageTintList = ColorStateList.valueOf(secondaryColor)
         }
     }
 

@@ -10,8 +10,7 @@
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="48dp"
-        android:background="@android:color/transparent"
-        android:tag="glass:toolbar"
+        android:background="@drawable/bg_glass_capsule"
         app:navigationIcon="@drawable/ic_arrow_back"
         app:navigationIconTint="@color/mt_text_primary"
         app:title="JSON 查看器"
@@ -31,9 +30,9 @@
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/bg_glass_panel"
             android:fillViewport="true"
-            android:overScrollMode="ifContentScrolls"
-            android:tag="glass:panel">
+            android:overScrollMode="ifContentScrolls">
 
             <TextView
                 android:id="@+id/tvJsonContent"

@@ -166,7 +166,49 @@ def run_project(job, run_script):
         return run_script(job, scratch, take_output=True)
 
 
-def execute(job, run_script):
+def shell_in_workspace(job, run_shell):
+    path = path_under(ROOT, job["path"], allow_root=True)
+    if not path.is_dir():
+        raise ValueError("Linux 工作目录不存在")
+    command("mount", "--bind", str(ROOT), str(SCRIPT_ROOT))
+    try:
+        result = run_shell(job, SCRIPT_ROOT / path.relative_to(ROOT))
+    finally:
+        command("umount", str(SCRIPT_ROOT))
+    absolute = result["directory"]
+    # Only a valid workspace directory can be reused by the next command.
+    if absolute == str(SCRIPT_ROOT):
+        directory = "."
+    elif absolute.startswith(str(SCRIPT_ROOT) + "/"):
+        directory = absolute.removeprefix(str(SCRIPT_ROOT) + "/")
+    else:
+        directory = job["path"]
+    try:
+        if not path_under(ROOT, directory, allow_root=True).is_dir():
+            directory = "."
+    except ValueError:
+        directory = "."
+    result["directory"] = directory
+    return result
+
+
+def transfer(path, destination, move):
+    target = path_under(ROOT, destination)
+    if not path.exists():
+        raise ValueError("源文件或文件夹已不存在")
+    if path == target or path in target.parents:
+        raise ValueError("不能选择当前项目或其子目录")
+    if target.exists():
+        raise ValueError("目标目录已存在同名项目")
+    if not target.parent.is_dir():
+        raise ValueError("目标目录不存在")
+    if move:
+        path.rename(target)
+    else:
+        command("cp", "-a", "--", str(path), str(target))
+
+
+def execute(job, run_script, run_shell):
     ROOT.mkdir(parents=True, exist_ok=True)
     ROOT.parent.chmod(0o700)
     action = job["action"]
@@ -185,10 +227,18 @@ def execute(job, run_script):
                 seed_defaults(job)
         elif action == "seed":
             seed_defaults(job)
+        elif action == "shell":
+            result = shell_in_workspace(job, run_shell)
         else:
             path = path_under(ROOT, job["path"], allow_root=action in ("run", "zip"))
             if action == "mkdir":
                 make_directory(path)
+            elif action == "create":
+                if job["directory"]:
+                    path.mkdir()
+                else:
+                    path.touch(exist_ok=False)
+                os.chown(path, 65534, 65534)
             elif action == "read":
                 if not path.is_file() or path.stat().st_size > MAX_FILE:
                     raise ValueError("请选择 8 MiB 以内的文件")
@@ -205,12 +255,12 @@ def execute(job, run_script):
                     target.write(data)
                 os.chown(path, 65534, 65534)
             elif action == "remove":
-                path.rmdir() if path.is_dir() else path.unlink()
-            elif action == "move":
-                target = path_under(ROOT, job["destination"])
-                if target.exists():
-                    raise ValueError("目标已存在")
-                path.rename(target)
+                if path.is_dir():
+                    shutil.rmtree(path) if job.get("recursive") else path.rmdir()
+                else:
+                    path.unlink()
+            elif action in ("move", "copy"):
+                transfer(path, job["destination"], move=action == "move")
             elif action == "zip":
                 result["output"] = base64.b64encode(zip_tree(path)).decode("ascii")
             elif action == "export_chat_pdf":

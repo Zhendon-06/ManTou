@@ -12,7 +12,6 @@ import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnNextLayout
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.recyclerview.widget.RecyclerView
 import androidx.lifecycle.lifecycleScope
@@ -20,8 +19,6 @@ import com.google.android.material.divider.MaterialDividerItemDecoration
 import com.hfad.mantou.R
 import com.hfad.mantou.service.HarnessForegroundService
 import com.hfad.mantou.utils.linux.LinuxWorkspaceDisk
-import com.hfad.mantou.view.glass.GlassHandle
-import com.hfad.mantou.view.glass.LiquidGlass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -29,7 +26,6 @@ class MainActivity : AppCompatActivity() {
 
     lateinit var drawerLayout: DrawerLayout
         private set
-    private var glassHandle: GlassHandle? = null
     private var useDarkStatusBarIcons = true
     private var useDarkNavigationBarIcons = true
 
@@ -85,39 +81,14 @@ class MainActivity : AppCompatActivity() {
             )
             insets
         }
-
-        drawerLayout.post {
-            if (isFinishing || isDestroyed) return@post
-            glassHandle = LiquidGlass.install(this, drawerLayout)
-            drawerLayout.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
-                override fun onDrawerSlide(drawerView: android.view.View, slideOffset: Float) {
-                    glassHandle?.refresh()
-                }
-
-                override fun onDrawerOpened(drawerView: android.view.View) {
-                    glassHandle?.refresh()
-                }
-
-                override fun onDrawerClosed(drawerView: android.view.View) {
-                    glassHandle?.refresh()
-                }
-            })
-        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         ViewCompat.requestApplyInsets(findViewById(R.id.main))
         ViewCompat.requestApplyInsets(findViewById(R.id.drawerMenu))
-        // Glass targets use pixel bounds; refresh after the rotated layout is measured.
-        drawerLayout.doOnNextLayout {
-            glassHandle?.refresh()
-        }
         drawerLayout.requestLayout()
-        drawerLayout.post {
-            applySystemBarIconAppearance()
-            glassHandle?.refresh()
-        }
+        drawerLayout.post(::applySystemBarIconAppearance)
     }
 
     override fun onNewIntent(intent: Intent) {

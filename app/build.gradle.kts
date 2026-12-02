@@ -3,7 +3,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.androidx.navigation.safe.args.kotlin)
     alias(libs.plugins.ksp)
 }
@@ -68,7 +67,6 @@ android {
     }
     buildFeatures {
         viewBinding = true
-        compose = true
     }
     androidResources {
         noCompress += "onnx"
@@ -81,16 +79,6 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.androidx.activity)
-    implementation(libs.androidx.activity.compose)
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.foundation)
-    implementation(libs.backdrop)
-    constraints {
-        implementation(libs.androidx.graphics.path) {
-            because("Use the updated Graphics Path native library for 16 KB page size compatibility")
-        }
-    }
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.navigation.fragment.ktx)
     implementation(libs.androidx.navigation.ui.ktx)

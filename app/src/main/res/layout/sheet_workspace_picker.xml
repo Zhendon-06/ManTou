@@ -9,6 +9,7 @@
     android:paddingBottom="16dp">
 
     <TextView
+        android:id="@+id/tvPickerTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:accessibilityHeading="true"
@@ -27,6 +28,32 @@
         android:textColor="@color/mt_dialog_secondary"
         android:textSize="14sp" />
 
+    <LinearLayout
+        android:id="@+id/transferControls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/etDestinationName"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:inputType="textNoSuggestions"
+            android:singleLine="true" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnConfirmTransfer"
+            style="@style/Widget.ManTou.SheetButton"
+            android:layout_width="wrap_content"
+            android:textColor="@color/mt_on_primary"
+            app:backgroundTint="@color/mt_dialog_primary_action" />
+    </LinearLayout>
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvDirectoryTree"
         android:layout_width="match_parent"
@@ -37,6 +64,7 @@
         android:paddingVertical="4dp" />
 
     <LinearLayout
+        android:id="@+id/workspacePickerControls"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"

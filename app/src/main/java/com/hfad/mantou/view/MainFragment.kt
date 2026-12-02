@@ -104,7 +104,6 @@ import com.hfad.mantou.view.dialog.ManTouSheet
 import com.hfad.mantou.view.dialog.dialogField
 import com.hfad.mantou.view.dialog.dialogRipple
 import com.hfad.mantou.view.dialog.dialogShape
-import com.hfad.mantou.view.glass.LiquidGlass
 import com.hfad.mantou.view.markdown.MarkdownTextView
 import com.hfad.mantou.viewmodel.ChatViewModel
 import kotlinx.coroutines.Dispatchers
@@ -349,6 +348,13 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         chatBinding.workspaceSelector.setOnClickListener {
             showWorkspaceDirectoryPicker()
         }
+        chatBinding.linuxShellButton.visibility =
+            if (AndroidLinuxWorkspace.isAvailable(requireContext())) View.VISIBLE else View.GONE
+        chatBinding.linuxShellButton.setOnClickListener {
+            val directory = viewModel.selectedWorkspace.value?.takeIf(LinuxWorkspaceDisk::isPath)
+                ?: LinuxWorkspaceDisk.ROOT
+            startActivity(LinuxShellActivity.intentFor(requireContext(), directory))
+        }
 
         chatBinding.ivContextLimit.setOnClickListener {
             showContextLimitDialog()
@@ -419,13 +425,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         updateVoiceInputButtonState()
         applyWallpaper()
 
-        LiquidGlass.refresh(binding.root)
-
         binding.root.post {
             if (_binding == null || !isAdded) return@post
             setupSessionRecyclerView()
             setupDrawerMenu()
-            LiquidGlass.refresh(binding.root)
         }
     }
 
@@ -460,6 +463,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun initInsets() {
+        lastImeVisible = false
         topBarBaseHeight = binding.topBar.layoutParams.height.takeIf { it > 0 } ?: dp(72)
         inputContainerBasePaddingBottom = chatBinding.inputContainer.paddingBottom
         updatePageTopScrollBoundaries(topBarBaseHeight)
@@ -550,7 +554,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             scrollChatToBottom()
         }
 
-        lastImeVisible = imeVisible
+        if (lastImeVisible != imeVisible) {
+            lastImeVisible = imeVisible
+            updateGreetingVisibility()
+        }
         lastAppliedBottomInset = bottomInset
     }
 
@@ -602,9 +609,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun renderChatMessages(messages: List<ChatMessage>) {
-        updateGreetingVisibility(
-            messages.isNotEmpty() || currentGenerateTaskState?.harnessEvents?.isNotEmpty() == true
-        )
+        updateGreetingVisibility()
         if (forceScrollToLatestMessage) {
             pendingMessagesWhileScrolling = null
         }
@@ -832,7 +837,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private fun setupWorkspacePage() {
         workspaceFileAdapter = WorkspaceFileAdapter(
             onFileClick = { node -> handleWorkspaceFileClick(node) },
-            onFileLongClick = { node -> handleWorkspaceFileLongClick(node) }
+            onFileLongClick = { node -> handleWorkspaceFileLongClick(node) },
+            onLinuxActions = { node -> linuxWorkspaceActions().show(node) }
         )
         workspaceBinding.rvWorkspaceTree.apply {
             layoutManager = LinearLayoutManager(requireContext())
@@ -849,22 +855,15 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         val dialog = ManTouSheet(context, picker.root, expandedHeightFraction = 0.82f)
         val running = viewModel.currentSessionId.value in runningSessionIds
         var path = viewModel.selectedWorkspace.value ?: defaultWorkspacePath()
-        val adapter = WorkspaceFileAdapter(
-            onFileClick = ::handleWorkspaceFileClick,
-            onFileLongClick = ::handleWorkspaceFileLongClick,
-            onDirectoryClick = { node ->
-                path = node.displayPath
-                picker.tvDirectoryPath.text = path
-                (picker.rvDirectoryTree.adapter as WorkspaceFileAdapter).selectFile(path)
-            }
-        )
-        picker.rvDirectoryTree.layoutManager = LinearLayoutManager(context)
-        picker.rvDirectoryTree.adapter = adapter
-        adapter.updateTextColor(ContextCompat.getColor(context, R.color.mt_text_primary))
+        lateinit var adapter: WorkspaceFileAdapter
         fun focusDirectory() {
+            var position = adapter.expandDirectory(path)
+            while (position < 0 && LinuxWorkspaceDisk.isPath(path) && path != LinuxWorkspaceDisk.ROOT) {
+                path = path.substringBeforeLast('/')
+                position = adapter.expandDirectory(path)
+            }
             picker.tvDirectoryPath.text = path
             adapter.selectFile(path)
-            val position = adapter.expandDirectory(path)
             if (position >= 0) picker.rvDirectoryTree.scrollToPosition(position)
         }
         fun reloadTree() {
@@ -881,6 +880,24 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 focusDirectory()
             }
         }
+        adapter = WorkspaceFileAdapter(
+            onFileClick = ::handleWorkspaceFileClick,
+            onFileLongClick = ::handleWorkspaceFileLongClick,
+            onDirectoryClick = { node ->
+                path = node.displayPath
+                picker.tvDirectoryPath.text = path
+                adapter.selectFile(path)
+            },
+            onLinuxActions = { node ->
+                linuxWorkspaceActions { relocation ->
+                    path = relocatedWorkspacePath(path, relocation)
+                    if (dialog.isShowing) reloadTree()
+                }.show(node)
+            }
+        )
+        picker.rvDirectoryTree.layoutManager = LinearLayoutManager(context)
+        picker.rvDirectoryTree.adapter = adapter
+        adapter.updateTextColor(ContextCompat.getColor(context, R.color.mt_text_primary))
         picker.btnUseDirectory.isEnabled = !running
         picker.btnUseDirectory.setOnClickListener {
             if (LinuxWorkspaceDisk.isPath(path) || runCatching { workspaces.directory(path) }.isSuccess) {
@@ -943,9 +960,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 viewLifecycleOwner.lifecycleScope.launch {
                     runCatching {
                         if (LinuxWorkspaceDisk.isPath(parentPath)) {
-                            require(name.isNotEmpty() && '/' !in name && name != ".") { "请输入文件夹名称" }
-                            val path = LinuxWorkspaceDisk.resolve(parentPath, name)
-                            LinuxWorkspaceDisk.request(context, "mkdir", path).requireSuccess()
+                            val path = LinuxWorkspaceDisk.childPath(parentPath, name)
+                            LinuxWorkspaceDisk.request(context, "create", path, mapOf("directory" to true))
+                                .requireSuccess()
                             path
                         } else {
                             withContext(Dispatchers.IO) { workspaces.create(parentPath, name) }
@@ -1140,29 +1157,23 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             ).show()
     }
 
-    private fun handleWorkspaceFileLongClick(node: WorkspaceNode): Boolean {
-        if (LinuxWorkspaceDisk.isPath(node.displayPath)) {
-            val context = requireContext()
-            showActionMenu(listOf(
-                Option("导出文件", icon = R.drawable.ic_file_outline) {
-                    launchWorkspaceExport(node.displayPath, node.name)
-                },
-                Option("改名", icon = R.drawable.ic_edit_outline) {
-                    showRenameWorkspaceFileDialog(node.name) { name ->
-                        val target = LinuxWorkspaceDisk.resolve(node.displayPath.substringBeforeLast('/'), name)
-                        LinuxWorkspaceDisk.request(context, "move", node.displayPath, mapOf(
-                            "destination" to LinuxWorkspaceDisk.relative(target)
-                        )).requireSuccess()
-                    }
-                },
-                Option("删除", icon = R.drawable.ic_delete_outline, destructive = true) {
-                    confirmDeleteWorkspaceFile(node.name) {
-                        LinuxWorkspaceDisk.request(context, "remove", node.displayPath).requireSuccess()
-                    }
-                }
-            ))
-            return true
+    private fun linuxWorkspaceActions(onChanged: (Pair<String, String?>?) -> Unit = {}): LinuxWorkspaceActions =
+        LinuxWorkspaceActions(requireContext(), viewLifecycleOwner.lifecycleScope, ::launchWorkspaceExport) { relocation ->
+            viewModel.selectedWorkspace.value?.let { selected ->
+                val path = relocatedWorkspacePath(selected, relocation)
+                if (path != selected) viewModel.selectWorkspace(path)
+            }
+            refreshWorkspaceTree()
+            onChanged(relocation)
         }
+
+    private fun relocatedWorkspacePath(path: String, relocation: Pair<String, String?>?): String {
+        val (source, target) = relocation ?: return path
+        if (path != source && !path.startsWith("$source/")) return path
+        return target?.plus(path.removePrefix(source)) ?: source.substringBeforeLast('/')
+    }
+
+    private fun handleWorkspaceFileLongClick(node: WorkspaceNode): Boolean {
         val resourceMarker = "/${ConversationWorkspace.IMPORTED_ASSET_PATH}/"
         val resourceWorkspace = node.displayPath.takeIf { resourceMarker in it }
             ?.substringBeforeLast(resourceMarker)
@@ -1359,7 +1370,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                     workspaceBinding.tvWorkspacePath.text = "正在准备 Linux 工作区…"
                 }
                 val nodes = readWorkspace { loadWorkspaceNodes(context) }
-                workspaceBinding.tvWorkspacePath.text = if (nodes != null) "/workspace" else "无法打开工作区"
+                workspaceBinding.tvWorkspacePath.text = if (nodes != null) defaultWorkspacePath() else "无法打开工作区"
                 if (nodes != null) workspaceFileAdapter.submitNodes(nodes)
             }
         }
@@ -1417,17 +1428,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         chatBinding.root.setBackgroundColor(Color.TRANSPARENT)
         workspaceBinding.root.setBackgroundColor(Color.TRANSPARENT)
         desktopBinding.root.setBackgroundColor(Color.TRANSPARENT)
-        updateNewChatAppearance()
         dispatchAutoTextColor(appearanceSettings, analysis)
-    }
-
-    private fun updateNewChatAppearance() {
-        binding.newChat.tag = "glass:circle"
-        binding.newChat.setBackgroundColor(Color.TRANSPARENT)
-        binding.newChat.imageTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(requireContext(), R.color.input_action_blue)
-        )
-        LiquidGlass.refresh(binding.root)
     }
 
     private fun dispatchAutoTextColor(
@@ -1467,6 +1468,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         chatBinding.tvConversationWorkspace.setTextColor(color)
         chatBinding.ivConversationWorkspace.imageTintList = ColorStateList.valueOf(secondaryColor)
         chatBinding.ivConversationWorkspaceChevron.imageTintList = ColorStateList.valueOf(secondaryColor)
+        chatBinding.linuxShellButton.setTextColor(color)
+        chatBinding.linuxShellButton.compoundDrawableTintList = ColorStateList.valueOf(secondaryColor)
         desktopBinding.tvDesktopEmpty.setTextColor(secondaryColor)
         workspaceBinding.tvWorkspacePath.setTextColor(color)
         workspaceBinding.ivWorkspacePathIcon.imageTintList = ColorStateList.valueOf(secondaryColor)
@@ -1773,9 +1776,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private fun setupChatRecyclerView() {
         chatAdapter = ChatAdapter(
             deviceHost = webAppDeviceHost,
-            onDataChanged = { itemCount ->
-                updateGreetingVisibility(itemCount > 0)
-            },
+            onDataChanged = { updateGreetingVisibility() },
             onFullscreenClick = { htmlPath ->
                 val intent = Intent(requireContext(), VirtualAppActivity::class.java).apply {
                     putExtra(VirtualAppActivity.EXTRA_HTML_PATH, htmlPath)
@@ -1823,11 +1824,15 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         chatAdapter.updateAppearance(AppearanceSettingsStore.getSettings(requireContext()))
     }
 
-    private fun updateGreetingVisibility(hasMessages: Boolean) {
-        val targetVisibility = if (hasMessages) View.GONE else View.VISIBLE
-        if (chatBinding.flGreeting.visibility == targetVisibility) return
-        chatBinding.flGreeting.visibility = targetVisibility
-        LiquidGlass.refresh(binding.root)
+    private fun updateGreetingVisibility() {
+        val greeting = _chatBinding?.flGreeting ?: return
+        val hasChatContent = latestChatMessages.isNotEmpty() ||
+            currentGenerateTaskState?.harnessEvents?.isNotEmpty() == true ||
+            chatAdapter.itemCount > 0
+        val targetVisibility = if (lastImeVisible || hasChatContent) View.GONE else View.VISIBLE
+        if (greeting.visibility != targetVisibility) {
+            greeting.visibility = targetVisibility
+        }
     }
 
     /**

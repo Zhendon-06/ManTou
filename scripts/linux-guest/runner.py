@@ -7,6 +7,7 @@ import resource
 import signal
 import stat
 import sys
+import tempfile
 import time
 import traceback
 from pathlib import Path
@@ -27,7 +28,7 @@ def restrict_child():
     os.setuid(65534)
 
 
-def child_main(language, log, cwd):
+def child_main(language, log, cwd, directory_log=None):
     os.setsid()
     os.chdir(cwd)
     os.environ.clear()
@@ -37,6 +38,9 @@ def child_main(language, log, cwd):
     os.dup2(log.fileno(), 1)
     os.dup2(log.fileno(), 2)
     log.close()
+    if directory_log is not None:
+        os.dup2(directory_log.fileno(), 3, inheritable=True)
+        os.set_inheritable(3, True)
     restrict_child()
     if language == "shell":
         os.execve("/bin/sh", ["/bin/sh", "/task"], os.environ)
@@ -50,11 +54,11 @@ def child_main(language, log, cwd):
     exec(compile(Path("/task").read_bytes(), "/task", "exec"), vars(main))
 
 
-def execute(language, log, cwd):
+def execute(language, log, cwd, directory_log=None):
     pid = os.fork()
     if pid == 0:
         try:
-            child_main(language, log, cwd)
+            child_main(language, log, cwd, directory_log)
             code = 0
         except SystemExit as error:
             code = error.code if isinstance(error.code, int) else int(error.code is not None)
@@ -80,10 +84,15 @@ def execute(language, log, cwd):
         except ProcessLookupError:
             os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)
-        return 124
+        return None
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous)
+        if directory_log is not None:
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
 
 def run(job):
@@ -101,15 +110,37 @@ def run(job):
 def run_script(job, cwd, take_output=False):
     Path("/task").write_text(job["script"], encoding="utf-8")
     with open("/run.log", "w+b") as log:
-        exit_code = execute(job["language"], log, cwd)
-        log.seek(0)
-        message = log.read(MAX_LOG + 1)
-    clipped = len(message) > MAX_LOG
+        status = execute(job["language"], log, cwd)
+        exit_code = 124 if status is None else status
+        message = read_log(log)
     return {
         "exitCode": exit_code,
-        "log": message[:MAX_LOG].decode("utf-8", errors="replace")
-        + ("\n[日志已截断]" if clipped else ""),
+        "log": message,
         "output": collect_output(cwd, job["output"]) if take_output and exit_code == 0 and job.get("output") else None,
+    }
+
+
+def read_log(log):
+    log.seek(0)
+    message = log.read(MAX_LOG + 1)
+    clipped = len(message) > MAX_LOG
+    return message[:MAX_LOG].decode("utf-8", errors="replace") + ("\n[日志已截断]" if clipped else "")
+
+
+def run_shell(job, cwd):
+    script = "trap 'pwd -P >&3' EXIT\n" + job["script"]
+    Path("/task").write_text(script, encoding="utf-8")
+    with tempfile.TemporaryFile() as directory_log, open("/run.log", "w+b") as log:
+        status = execute("shell", log, cwd, directory_log)
+        message = read_log(log)
+        directory_log.seek(0)
+        directory = directory_log.read(2048).decode("utf-8", errors="replace").removesuffix("\n")
+    return {
+        "exitCode": 124 if status is None else 0,
+        "commandExitCode": status if status is None or status >= 0 else 128 - status,
+        "directory": directory,
+        "log": message,
+        "output": None,
     }
 
 
@@ -144,7 +175,7 @@ def run_next_task():
         time.clock_settime(time.CLOCK_REALTIME, job["now"])
         with open("/dev/urandom", "wb", buffering=0) as random_device:
             random_device.write(base64.b64decode(job["entropy"], validate=True))
-        response = workspace_disk.execute(job, run_script) if "action" in job else run(job)
+        response = workspace_disk.execute(job, run_script, run_shell) if "action" in job else run(job)
     except Exception as error:
         response = {"exitCode": 1, "log": str(error)[:MAX_LOG], "output": None}
 

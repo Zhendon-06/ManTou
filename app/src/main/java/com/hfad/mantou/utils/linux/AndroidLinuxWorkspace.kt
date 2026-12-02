@@ -28,7 +28,13 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.security.SecureRandom
 
-internal data class LinuxWorkspaceResult(val exitCode: Int, val log: String, val output: ByteArray?)
+internal data class LinuxWorkspaceResult(
+    val exitCode: Int,
+    val log: String,
+    val output: ByteArray?,
+    val commandExitCode: Int? = null,
+    val directory: String? = null
+)
 
 internal object AndroidLinuxWorkspace {
     private val guestLock = Mutex()
@@ -113,9 +119,10 @@ internal object AndroidLinuxWorkspace {
         )
         val payload = gson.toJson(arguments + documents + runtimeMetadata()).toByteArray(Charsets.UTF_8)
         val pages = linkedMapOf<Int, ByteArray>()
-        // Generated scripts get a clean guest so their processes and temporary files stay task-local.
+        // Scripts get a clean guest so their processes and temporary files stay task-local.
         val action = arguments["action"]
-        return withGuest(context, store, reusable = action != "run" && action != "run_project") { guest ->
+        val reusable = action !in setOf("run", "run_project", "shell")
+        return withGuest(context, store, reusable = reusable) { guest ->
             val raw = executeTask(guest, Request(payload, pages, fresh))
                 ?: return@withGuest LinuxWorkspaceResult(124, "Linux 工作区操作超时", null)
             val result = parseResult(raw, LinuxWorkspaceDisk.MAX_PROJECT_BYTES)
@@ -180,7 +187,8 @@ internal object AndroidLinuxWorkspace {
         return withContext(Dispatchers.Default) {
             val response = JsonParser.parseString(raw).asJsonObject
             val exitCode = response["exitCode"].asInt
-            val log = response["log"].asString.take(8192).ifBlank {
+            val isShell = response.has("commandExitCode")
+            val log = response["log"].asString.take(if (isShell) 8208 else 8192).ifBlank {
                 if (exitCode == 124) "脚本执行超时" else ""
             }
             val output = response["output"].takeUnless { it.isJsonNull }?.asString?.let {
@@ -188,7 +196,11 @@ internal object AndroidLinuxWorkspace {
                     require(bytes.size <= maxOutput) { "Linux 输出文件超出大小限制" }
                 }
             }
-            LinuxWorkspaceResult(exitCode, log, output)
+            LinuxWorkspaceResult(
+                exitCode, log, output,
+                commandExitCode = response["commandExitCode"]?.takeUnless { it.isJsonNull }?.asInt,
+                directory = response["directory"]?.asString
+            )
         }
     }
 
