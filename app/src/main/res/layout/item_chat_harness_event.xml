@@ -13,20 +13,20 @@
         android:background="@android:color/transparent"
         android:foreground="?attr/selectableItemBackgroundBorderless"
         android:gravity="center_vertical"
-        android:minHeight="44dp"
+        android:minHeight="@dimen/execution_call_row_height"
         android:orientation="horizontal"
-        android:paddingTop="6dp"
-        android:paddingBottom="6dp">
+        android:focusable="true"
+        android:paddingVertical="4dp">
 
         <FrameLayout
-            android:layout_width="22dp"
-            android:layout_height="22dp">
+            android:layout_width="16dp"
+            android:layout_height="16dp">
 
             <ProgressBar
                 android:id="@+id/progressHarnessEvent"
                 style="?android:attr/progressBarStyleSmall"
-                android:layout_width="17dp"
-                android:layout_height="17dp"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
                 android:layout_gravity="center"
                 android:indeterminate="true"
                 android:visibility="gone"
@@ -34,50 +34,35 @@
 
             <ImageView
                 android:id="@+id/ivHarnessEventState"
-                android:layout_width="19dp"
-                android:layout_height="19dp"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
                 android:layout_gravity="center"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_harness_check"
+                android:src="@drawable/ic_execution_command"
                 app:tint="@color/mt_text_muted" />
 
         </FrameLayout>
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/tvHarnessEventText"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
+            android:layout_marginStart="9dp"
             android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/tvHarnessEventText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="2"
-                android:textColor="@color/mt_text_secondary"
-                android:textSize="13sp"
-                tools:text="正在通过 WebView 检查器读取运行错误" />
-
-            <TextView
-                android:id="@+id/tvHarnessEventMeta"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:textColor="@color/mt_text_muted"
-                android:textSize="10sp"
-                tools:text="WebView 检查 · 第 1 轮" />
-
-        </LinearLayout>
+            android:ellipsize="end"
+            android:importantForAccessibility="no"
+            android:maxLines="1"
+            android:textColor="@color/mt_text_muted"
+            android:textSize="14sp"
+            tools:text="正在通过 WebView 检查器读取运行错误" />
 
         <ImageView
             android:id="@+id/ivHarnessEventExpand"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
             android:layout_marginStart="6dp"
             android:contentDescription="@null"
-            android:src="@drawable/ic_chevron_down"
+            android:src="@drawable/ic_chevron_up"
             android:visibility="gone"
             app:tint="@color/mt_text_muted"
             tools:visibility="visible" />
@@ -88,13 +73,10 @@
         android:id="@+id/tvHarnessEventDiagnostics"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="32dp"
-        android:layout_marginTop="2dp"
+        android:layout_marginStart="25dp"
         android:layout_marginBottom="8dp"
-        android:background="@drawable/bg_harness_activity_details"
         android:fontFamily="monospace"
         android:lineSpacingExtra="2dp"
-        android:padding="10dp"
         android:textColor="@color/mt_code_text"
         android:textIsSelectable="true"
         android:textSize="12sp"

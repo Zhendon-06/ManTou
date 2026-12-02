@@ -10,6 +10,22 @@ import org.junit.Test
 
 class ChatExecutionJournalTest {
     @Test
+    fun narrationStaysBetweenToolStepsAfterReload() {
+        val journal = ChatExecutionJournal()
+        journal.record("已读取文件", kind = Kind.TOOL)
+        journal.recordNarration("  我会更新 **index.html**。\n")
+        journal.recordNarration("   ")
+        val edit = journal.start("写入文件", kind = Kind.TOOL)
+        journal.finish(edit, Status.COMPLETED)
+
+        val saved = ChatExecutionDetails.decode(ChatExecutionDetails.encode(journal.snapshot(turnId = 9)))!!
+
+        assertEquals(listOf(Kind.TOOL, Kind.NARRATION, Kind.TOOL), saved.steps.map { it.kind })
+        assertEquals("我会更新 **index.html**。", saved.steps[1].detail)
+        assertEquals(Status.COMPLETED, saved.steps.last().status)
+    }
+
+    @Test
     fun requestOutcomesAreSavedSeparatelyFromTheThinkingPreviewLimit() {
         val journal = ChatExecutionJournal()
         val plan = journal.startModelRequest("harness.plan.structure", null, "规划项目", "test", 8192)

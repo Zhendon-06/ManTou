@@ -25,7 +25,7 @@ data class ExecutionStep(
     val detail: String = "",
     val durationMs: Long? = null
 ) {
-    enum class Kind { TASK, TOOL, MODEL_REQUEST }
+    enum class Kind { TASK, TOOL, MODEL_REQUEST, NARRATION }
 
     enum class Status { RUNNING, COMPLETED, FAILED, RETRYING, STOPPED }
 }

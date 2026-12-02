@@ -19,7 +19,6 @@ import android.text.Editable
 import android.provider.OpenableColumns
 import android.text.InputType
 import android.text.TextWatcher
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -47,7 +46,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
-import androidx.core.widget.TextViewCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
@@ -140,7 +138,6 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private var topBarBaseHeight = 0
     private var inputContainerBasePaddingBottom = 0
     private var lastImeVisible = false
-    private var lastSystemBarBottomInset = 0
     private var lastAppliedBottomInset = Int.MIN_VALUE
     private var currentContextTokens = 0
     private var currentConsumedTokens = 0L
@@ -525,24 +522,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun applyChatInsets(insets: WindowInsetsCompat) {
-        val systemBarsInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-        val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
         val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
-        val rawSystemBarBottomInset = systemBarsInsets.bottom
-        if (rawSystemBarBottomInset > 0) {
-            lastSystemBarBottomInset = rawSystemBarBottomInset
-        }
-        val systemBarBottomInset = if (rawSystemBarBottomInset > 0) {
-            rawSystemBarBottomInset
-        } else {
-            lastSystemBarBottomInset
-        }
-        val imeBottomInset = imeInsets.bottom
-        val bottomInset = if (imeVisible || imeBottomInset > systemBarBottomInset) {
-            (imeBottomInset - systemBarBottomInset).coerceAtLeast(systemBarBottomInset)
-        } else {
-            systemBarBottomInset
-        }
+        val bottomInset = insets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+        ).bottom
         val targetPaddingBottom = inputContainerBasePaddingBottom + bottomInset
 
         if (chatBinding.inputContainer.paddingBottom != targetPaddingBottom) {
@@ -2381,13 +2364,23 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         var currentLimit = ContextLimitStore.getTokenLimit(requireContext())
         lateinit var saveLimitAction: (Int, Boolean) -> Unit
 
+        val sheet = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusableInTouchMode = true
+        }
+        val header = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), 0)
+        }
+        sheet.addView(header)
+
         val scroll = ScrollView(requireContext()).apply {
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_NEVER
         }
         val container = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(10), dp(20), dp(22))
+            setPadding(dp(20), dp(20), dp(20), dp(22))
         }
         scroll.addView(
             container,
@@ -2396,8 +2389,13 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
+        sheet.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ))
 
-        container.addView(
+        header.addView(
             TextView(requireContext()).apply {
                 text = "上下文控制"
                 textSize = 20f
@@ -2407,7 +2405,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
         )
 
-        container.addView(
+        header.addView(
             TextView(requireContext()).apply {
                 text = "当前上下文是下一次请求的预计占用；累计消耗会叠加本会话的每次模型请求。"
                 textSize = 14f
@@ -2422,32 +2420,38 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
         )
 
-        container.addView(divider(), LinearLayout.LayoutParams(
+        header.addView(divider(), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(1)
         ).apply {
-            topMargin = dp(26)
-            bottomMargin = dp(20)
+            topMargin = dp(18)
         })
 
-        val statsRow = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val statsCard = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
             background = context.dialogShape(R.color.mt_dialog_control, 14)
-            setPadding(dp(4), dp(14), dp(4), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         val currentValue = createStatValue(formatNumber(currentContextTokens), Color.rgb(45, 52, 68))
         val consumedValue = createStatValue(formatConsumedTokens(), Color.rgb(190, 112, 46))
         val targetValue = createStatValue(formatNumber(currentLimit), Color.rgb(58, 132, 226))
         val percentValue = createStatValue(formatPercent(currentContextTokens, currentLimit), Color.rgb(65, 145, 126))
-        statsRow.addView(createStatColumn("当前上下文", currentValue), statColumnParams())
-        statsRow.addView(verticalDivider())
-        statsRow.addView(createStatColumn("累计消耗", consumedValue), statColumnParams())
-        statsRow.addView(verticalDivider())
-        statsRow.addView(createStatColumn("目标阈值", targetValue), statColumnParams())
-        statsRow.addView(verticalDivider())
-        statsRow.addView(createStatColumn("占用比例", percentValue), statColumnParams())
-        container.addView(statsRow)
+        statsCard.addView(createStatRow(
+            createStatColumn("当前上下文", currentValue),
+            createStatColumn("累计消耗", consumedValue)
+        ))
+        statsCard.addView(divider(), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(1)
+        ).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(8)
+        })
+        statsCard.addView(createStatRow(
+            createStatColumn("目标阈值", targetValue),
+            createStatColumn("占用比例", percentValue)
+        ))
+        container.addView(statsCard)
         container.addView(buildChatOutputLimitRow(), LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
@@ -2657,7 +2661,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         })
         refreshSheet(currentLimit)
 
-        return scroll
+        return sheet
     }
 
     private fun buildChatOutputLimitRow(): View {
@@ -2738,6 +2742,16 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 "本会话累计消耗 ${formatConsumedTokens()} token"
     }
 
+    private fun createStatRow(first: View, second: View): LinearLayout {
+        return LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(first, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(verticalDivider())
+            addView(second, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+    }
+
     private fun createStatColumn(label: String, valueView: TextView): LinearLayout {
         return LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
@@ -2747,7 +2761,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.rgb(122, 133, 153))
-                setSingleLine(true)
+                gravity = Gravity.CENTER
             })
             addView(valueView, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2765,20 +2779,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(color)
             includeFontPadding = false
-            setSingleLine(true)
             gravity = Gravity.CENTER
-            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-                this,
-                12,
-                22,
-                1,
-                TypedValue.COMPLEX_UNIT_SP
-            )
         }
-    }
-
-    private fun statColumnParams(): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
 
     private fun divider(): View {

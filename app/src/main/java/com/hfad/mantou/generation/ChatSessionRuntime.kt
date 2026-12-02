@@ -2345,8 +2345,10 @@ class ChatSessionRuntime internal constructor(
                             val command = reply.action()
                             if (command != null && toolCalls < MAX_WORKSPACE_TOOL_CALLS) {
                                 toolCalls++
+                                state.execution.recordNarration(state.streamingContent.toString())
                                 state.streamingContent.clear()
                                 state.thinkingContent.clear()
+                                state.placeholder = state.placeholder?.copy(content = assistantStreamingPlaceholder)
                                 updateStreamingThinking(state, "", force = true)
                                 updateStreamingStatusText(
                                     state,

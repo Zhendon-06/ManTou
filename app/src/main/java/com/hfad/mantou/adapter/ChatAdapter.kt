@@ -57,7 +57,8 @@ internal class ChatAdapter(
     private var appearanceSettings = AppearanceSettingsStore.Settings()
     private var autoTextColor: Int = Color.BLACK
     private val harnessActivityRenderer = HarnessActivityRenderer()
-    private val collapsedExecutionSections = mutableMapOf<Long, MutableSet<ChatExecutionRenderer.Section>>()
+    private val expandedExecutionRows = mutableMapOf<Long, MutableSet<Long>>()
+    private val collapsedExecutionGroups = mutableMapOf<Long, MutableSet<Long>>()
 
     init {
         setHasStableIds(true)
@@ -218,7 +219,7 @@ internal class ChatAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
         private var appWebView: WebView? = null
         private var statusAnimatorSet: AnimatorSet? = null
-        private val executionRenderer = ChatExecutionRenderer(binding, collapsedExecutionSections)
+        private val executionRenderer = ChatExecutionRenderer(binding, expandedExecutionRows, collapsedExecutionGroups)
 
         init {
             binding.root.setOnLongClickListener {
@@ -319,7 +320,7 @@ internal class ChatAdapter(
 
         fun unbind() {
             binding.tvMessage.clearMarkdown()
-            executionRenderer.bind(null, false, 0, 0, 0f)
+            executionRenderer.bind(null, 0, 0, 0f)
             statusAnimatorSet?.cancel()
             statusAnimatorSet = null
             clearWebViewOnly()
@@ -348,9 +349,8 @@ internal class ChatAdapter(
             binding.tvMessage.visibility = if (message.content.isBlank() || message.content == "\u200B") View.GONE else View.VISIBLE
             executionRenderer.bind(
                 message.executionDetails,
-                message.isStreaming,
                 effectiveTextColor,
-                effectiveSecondaryColor,
+                effectiveMutedColor,
                 appearanceSettings.chatTextSizeSp
             )
         }

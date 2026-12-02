@@ -44,6 +44,19 @@ internal class ChatExecutionJournal {
     }
 
     @Synchronized
+    fun recordNarration(content: String) {
+        if (content.isBlank()) return
+        val id = ++nextId
+        steps[id] = ExecutionStep(
+            id,
+            Kind.NARRATION,
+            "",
+            Status.COMPLETED,
+            ApiLogRedactor.redactBody(content.trim()).take(MAX_MODEL_TEXT)
+        )
+    }
+
+    @Synchronized
     fun start(title: String, detail: String = "", kind: Kind = Kind.TASK): Long =
         insert(kind, title, Status.RUNNING, detail).also { startedAt[it] = System.nanoTime() }
 
@@ -135,7 +148,7 @@ internal class ChatExecutionJournal {
         steps[id] = ExecutionStep(id, kind, safeDetail(title), status, safeDetail(detail), durationMs)
         val isRequest = kind == Kind.MODEL_REQUEST
         val limit = if (isRequest) MAX_REQUEST_STEPS else MAX_STEPS
-        val matching = steps.values.filter { (it.kind == Kind.MODEL_REQUEST) == isRequest }
+        val matching = steps.values.filter { it.kind != Kind.NARRATION && (it.kind == Kind.MODEL_REQUEST) == isRequest }
         if (matching.size > limit) {
             val oldest = matching.first().id
             steps.remove(oldest)

@@ -5,6 +5,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.hfad.mantou.R
 import com.hfad.mantou.data.GenerateTaskState
@@ -14,7 +16,6 @@ import com.hfad.mantou.databinding.ItemChatHarnessEventBinding
 internal data class HarnessTextSizes(
     val bodySp: Float,
     val eventSp: Float,
-    val metadataSp: Float,
     val diagnosticsSp: Float
 )
 
@@ -24,7 +25,6 @@ internal object HarnessTextSizePolicy {
         return HarnessTextSizes(
             bodySp = bodySp,
             eventSp = (bodySp - 1f).coerceAtLeast(12f),
-            metadataSp = (bodySp - 4f).coerceAtLeast(10f),
             diagnosticsSp = (bodySp - 2f).coerceAtLeast(10f)
         )
     }
@@ -36,7 +36,7 @@ internal class HarnessActivityRenderer(
 
     private var expansionSessionId: Long? = null
     private val expandedEventKeys = mutableSetOf<String>()
-    private val collapsedEventKeys = mutableSetOf<String>()
+    private var eventGroupCollapsed = false
 
     fun createViewHolder(parent: ViewGroup): HarnessActivityViewHolder {
         val binding = ItemChatHarnessActivityBinding.inflate(
@@ -66,18 +66,23 @@ internal class HarnessActivityRenderer(
             binding.tvHarnessResult.textSize = textSizes.bodySp
             binding.tvHarnessLead.setTextColor(primaryColor)
             binding.tvHarnessResult.setTextColor(primaryColor)
+            val group = binding.harnessEventContainer
+            val rows = group.rows
             if (expansionSessionId != state.sessionId) {
                 expansionSessionId = state.sessionId
                 expandedEventKeys.clear()
-                collapsedEventKeys.clear()
+                eventGroupCollapsed = false
+            }
+            if (renderedSessionId != state.sessionId) {
+                group.resetScroll()
             }
             val events = state.visibleHarnessEvents()
             val activeEvent = state.activeHarnessEvent()
             if (renderedSessionId == state.sessionId && events.size < renderedEventCount) {
                 expandedEventKeys.clear()
-                collapsedEventKeys.clear()
             }
             val isNewEvent = renderedSessionId == state.sessionId && events.size > renderedEventCount
+            group.isVisible = events.isNotEmpty()
             if (events.isEmpty()) {
                 binding.tvHarnessLead.text = leadText(null)
                 binding.tvHarnessResult.text = resultText(state)
@@ -86,7 +91,7 @@ internal class HarnessActivityRenderer(
                 } else {
                     View.VISIBLE
                 }
-                binding.harnessEventContainer.removeAllViews()
+                rows.removeAllViews()
                 binding.root.contentDescription = "代码生成流程，正在准备"
                 renderedSessionId = state.sessionId
                 renderedEventCount = 0
@@ -99,12 +104,12 @@ internal class HarnessActivityRenderer(
             } else {
                 View.VISIBLE
             }
-            binding.harnessEventContainer.removeAllViews()
+            rows.removeAllViews()
 
             events.forEachIndexed { index, event ->
                 val eventBinding = ItemChatHarnessEventBinding.inflate(
                     LayoutInflater.from(binding.root.context),
-                    binding.harnessEventContainer,
+                    rows,
                     false
                 )
                 bindEvent(
@@ -115,7 +120,7 @@ internal class HarnessActivityRenderer(
                     textSizes,
                     isActive = event === activeEvent
                 )
-                binding.harnessEventContainer.addView(eventBinding.root)
+                rows.addView(eventBinding.root)
                 if (isNewEvent && index == events.lastIndex) {
                     eventBinding.root.alpha = 0f
                     eventBinding.root.translationY = dp(6f)
@@ -126,6 +131,7 @@ internal class HarnessActivityRenderer(
                         .start()
                 }
             }
+            group.bind(mutedColor, textSizes.bodySp, eventGroupCollapsed) { eventGroupCollapsed = it }
 
             val latestEvent = events.last()
             val latestIteration = maxOf(state.harnessIteration, latestEvent.iteration, 1)
@@ -145,87 +151,59 @@ internal class HarnessActivityRenderer(
         ) {
             val context = eventBinding.root.context
             val key = eventKey(event)
-            val diagnostics = event.diagnostics
-                .asSequence()
-                .map(String::trim)
-                .filter(String::isNotEmpty)
-                .distinct()
-                .joinToString("\n")
-            val hasDiagnostics = diagnostics.isNotEmpty()
-            val diagnosticsExpanded = when {
-                key in collapsedEventKeys -> false
-                key in expandedEventKeys -> true
-                else -> true
-            }
             val stateColor = when (event.outcome) {
                 GenerateTaskState.Outcome.FAILED -> ContextCompat.getColor(context, R.color.mt_error)
                 GenerateTaskState.Outcome.RETRYING, GenerateTaskState.Outcome.WARNING -> ContextCompat.getColor(context, R.color.mt_primary_dark)
-                else -> secondaryColor
+                else -> mutedColor
             }
 
             eventBinding.tvHarnessEventText.text = event.message
             eventBinding.tvHarnessEventText.textSize = textSizes.eventSp
-            eventBinding.tvHarnessEventMeta.text = buildString {
-                append(stageLabel(event.stage))
-                operationLabel(event.operation)?.let { append(" · ").append(it) }
-                if (event.iteration > 0) append(" · 第 ${event.iteration} 轮")
-            }
-            eventBinding.tvHarnessEventMeta.textSize = textSizes.metadataSp
             eventBinding.tvHarnessEventText.setTextColor(stateColor)
-            eventBinding.tvHarnessEventMeta.setTextColor(mutedColor)
-            eventBinding.progressHarnessEvent.visibility =
-                if (isActive) View.VISIBLE else View.GONE
-            eventBinding.ivHarnessEventState.visibility =
-                if (isActive) View.GONE else View.VISIBLE
+            eventBinding.progressHarnessEvent.visibility = if (isActive) View.VISIBLE else View.GONE
+            eventBinding.ivHarnessEventState.visibility = if (isActive) View.GONE else View.VISIBLE
             eventBinding.ivHarnessEventState.setImageResource(
                 when (event.outcome) {
-                    GenerateTaskState.Outcome.PASSED -> R.drawable.ic_harness_check
                     GenerateTaskState.Outcome.FAILED, GenerateTaskState.Outcome.WARNING -> R.drawable.ic_harness_error
                     GenerateTaskState.Outcome.RETRYING -> R.drawable.ic_harness_retry
-                    GenerateTaskState.Outcome.RUNNING -> R.drawable.ic_harness_check
+                    else -> R.drawable.ic_execution_command
                 }
             )
             eventBinding.ivHarnessEventState.imageTintList = ColorStateList.valueOf(stateColor)
             eventBinding.progressHarnessEvent.indeterminateTintList = ColorStateList.valueOf(mutedColor)
-
-            eventBinding.ivHarnessEventExpand.visibility =
-                if (hasDiagnostics) View.VISIBLE else View.GONE
-            eventBinding.ivHarnessEventExpand.setImageResource(
-                if (diagnosticsExpanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down
-            )
             eventBinding.ivHarnessEventExpand.imageTintList = ColorStateList.valueOf(mutedColor)
-            eventBinding.tvHarnessEventDiagnostics.text = diagnostics
-            eventBinding.tvHarnessEventDiagnostics.textSize = textSizes.diagnosticsSp
-            eventBinding.tvHarnessEventDiagnostics.visibility =
-                if (hasDiagnostics && diagnosticsExpanded) View.VISIBLE else View.GONE
-            eventBinding.harnessEventHeader.isClickable = hasDiagnostics
-            eventBinding.harnessEventHeader.isFocusable = hasDiagnostics
-            eventBinding.harnessEventHeader.setOnClickListener(
-                if (!hasDiagnostics) {
-                    null
-                } else {
-                    View.OnClickListener {
-                        val expanded = eventBinding.tvHarnessEventDiagnostics.visibility != View.VISIBLE
-                        if (expanded) {
-                            expandedEventKeys += key
-                            collapsedEventKeys -= key
-                        } else {
-                            collapsedEventKeys += key
-                            expandedEventKeys -= key
-                        }
-                        eventBinding.tvHarnessEventDiagnostics.visibility =
-                            if (expanded) View.VISIBLE else View.GONE
-                        eventBinding.ivHarnessEventExpand.setImageResource(
-                            if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down
-                        )
-                        eventBinding.harnessEventHeader.contentDescription =
-                            eventContentDescription(event, expanded)
-                        onEventExpandedChanged?.invoke(event, expanded)
-                    }
+
+            eventBinding.tvHarnessEventDiagnostics.text = buildString {
+                append(stageLabel(event.stage))
+                operationLabel(event.operation)?.let { append(" · ").append(it) }
+                if (event.iteration > 0) append(" · 第 ${event.iteration} 轮")
+                event.diagnostics.map(String::trim).filter(String::isNotEmpty).distinct().forEach {
+                    append('\n').append(it)
                 }
-            )
-            eventBinding.harnessEventHeader.contentDescription =
-                eventContentDescription(event, diagnosticsExpanded, hasDiagnostics)
+            }
+            eventBinding.tvHarnessEventDiagnostics.textSize = textSizes.diagnosticsSp
+            eventBinding.tvHarnessEventDiagnostics.setTextColor(secondaryColor)
+            eventBinding.harnessEventHeader.contentDescription = event.message
+
+            fun showDetails(expanded: Boolean) {
+                val visibility = if (expanded) View.VISIBLE else View.GONE
+                eventBinding.tvHarnessEventText.maxLines = if (expanded) Int.MAX_VALUE else 1
+                eventBinding.tvHarnessEventDiagnostics.visibility = visibility
+                eventBinding.ivHarnessEventExpand.visibility = visibility
+                ViewCompat.setStateDescription(eventBinding.harnessEventHeader, if (expanded) "已展开" else "已收起")
+            }
+
+            showDetails(key in expandedEventKeys)
+            eventBinding.harnessEventHeader.setOnClickListener {
+                val expanded = eventBinding.tvHarnessEventDiagnostics.visibility != View.VISIBLE
+                if (expanded) {
+                    expandedEventKeys += key
+                } else {
+                    expandedEventKeys -= key
+                }
+                showDetails(expanded)
+                onEventExpandedChanged?.invoke(event, expanded)
+            }
         }
 
         private fun dp(value: Float): Float {
@@ -236,22 +214,6 @@ internal class HarnessActivityRenderer(
     private fun eventKey(event: GenerateTaskState.HarnessEvent): String {
         return "${event.timestamp}:${event.iteration}:${event.stage}:${event.operation}:" +
             "${event.outcome}:${event.message}"
-    }
-
-    private fun eventContentDescription(
-        event: GenerateTaskState.HarnessEvent,
-        diagnosticsExpanded: Boolean,
-        hasDiagnostics: Boolean = true
-    ): String {
-        return buildString {
-            append(stageLabel(event.stage))
-            operationLabel(event.operation)?.let { append("，").append(it) }
-            append("，")
-            append(event.message)
-            if (hasDiagnostics) {
-                append(if (diagnosticsExpanded) "，收起诊断" else "，展开诊断")
-            }
-        }
     }
 
     private fun leadText(firstEvent: GenerateTaskState.HarnessEvent?): String {

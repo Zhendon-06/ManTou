@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="execution_call_count">调用记录 · %1$d 条</string>
+    <string name="execution_calls_expanded">已展开</string>
+    <string name="execution_calls_collapsed">已收起</string>
+    <dimen name="execution_call_row_height">40dp</dimen>
+</resources>
