@@ -35,10 +35,27 @@ data class ChatRequest(
     val diagnosticContext: ApiDiagnosticContext? = null,
 
     @Transient
+    val allowLowerOutputLimit: Boolean = false,
+
+    @Transient
     val tokenUsageListener: ((ModelTokenUsage) -> Unit)? = null,
 
     @Transient
+    val streamMetricsListener: ((StreamRequestMetrics) -> Unit)? = null,
+
+    @Transient
     val cacheSystemPrompt: Boolean = false
+)
+
+data class StreamRequestMetrics(
+    val outputLimit: Int,
+    val finishReason: String?,
+    val inputTokens: Long?,
+    val outputTokens: Long?,
+    val totalTokens: Long?,
+    val reasoningTokens: Long?,
+    val cachedInputTokens: Long? = null,
+    val cacheWriteInputTokens: Long? = null
 )
 
 data class StreamOptions(

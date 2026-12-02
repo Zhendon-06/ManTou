@@ -286,9 +286,14 @@ class WebViewHarnessInspectorAdapter(
                 evidenceRunId = "${request.runId}-iteration-${request.iteration}",
                 requestInterceptor = requestInterceptor,
                 reopenInterceptor = { storageJson ->
-                    WebRequestInterceptor { resourceRequest ->
-                        project.intercept(resourceRequest) { html ->
-                            GeneratedAppWebViewInspector.prepareProjectHtmlForInspection(html, storageJson)
+                    if (request.usesStrictScripts()) {
+                        val prelude = GeneratedAppWebViewInspector.runtimeHarnessScript(storageJson)
+                        WebRequestInterceptor(project.interceptWithRuntimePrelude(prelude))
+                    } else {
+                        WebRequestInterceptor { resourceRequest ->
+                            project.intercept(resourceRequest) { html ->
+                                GeneratedAppWebViewInspector.prepareProjectHtmlForInspection(html, storageJson)
+                            }
                         }
                     }
                 },
@@ -298,7 +303,10 @@ class WebViewHarnessInspectorAdapter(
             HarnessCheckKind.DEVELOPMENT_BUILD,
             HarnessCheckKind.FINAL_BUILD -> error("Build checks returned before runtime inspection")
         }
-        val result = report.toHarnessCheckResult(project.entryFile.absolutePath)
+        val result = report.toHarnessCheckResult(
+            artifactPath = project.entryFile.absolutePath,
+            strictScripts = request.usesStrictScripts()
+        )
         recordDecision(request, report, result, executeStartedAt)
         return result
     }
@@ -313,27 +321,34 @@ class WebViewHarnessInspectorAdapter(
         val artifact = File(artifactPath).let { file ->
             if (file.isAbsolute) file else File(projectRoot, artifactPath)
         }
+        val strictRuntime = request.usesStrictScripts()
         val htmlTransformer = when (request.kind) {
             HarnessCheckKind.RUNTIME,
             HarnessCheckKind.SELF_TEST,
             HarnessCheckKind.TEST_SUITE -> { html: String ->
-                GeneratedAppWebViewInspector.prepareProjectHtmlForInspection(html)
+                if (strictRuntime) WebInspectionParsers.injectRuntimeHarness(html, harnessScript = null)
+                else GeneratedAppWebViewInspector.prepareProjectHtmlForInspection(html)
             }
 
             HarnessCheckKind.DEVELOPMENT_BUILD,
             HarnessCheckKind.FINAL_BUILD -> null
         }
+        val projectId = request.metadata[PROJECT_ID_METADATA_KEY] ?: request.metadata[APP_ID_METADATA_KEY]
         return WebProjectContentServer.create(
             projectRoot = projectRoot,
             entryFile = artifact,
-            projectId = request.metadata[PROJECT_ID_METADATA_KEY]
-                ?: request.metadata[APP_ID_METADATA_KEY],
+            projectId = if (strictRuntime) "harness:${projectId ?: projectRoot.canonicalPath}" else projectId,
             htmlTransformer = htmlTransformer,
+            strictScripts = strictRuntime,
+            runtimeScriptPrelude = GeneratedAppWebViewInspector.RUNTIME_HARNESS_SCRIPT.takeIf { strictRuntime },
             runId = request.runId,
             iteration = request.iteration,
             traceLogger = traceLogger
         )
     }
+
+    private fun HarnessCheckRequest.usesStrictScripts(): Boolean =
+        metadata[WebProjectContentServer.STRICT_SCRIPTS_METADATA_KEY] == "true"
 
     private suspend fun readHtml(file: File): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -349,7 +364,8 @@ class WebViewHarnessInspectorAdapter(
     private fun WebInspectionReport.toHarnessCheckResult(
         artifactPath: String,
         prefixSummary: String? = null,
-        extraDiagnostics: List<String> = emptyList()
+        extraDiagnostics: List<String> = emptyList(),
+        strictScripts: Boolean = false
     ): HarnessCheckResult {
         val failedTests = selfTests.count { !it.passed }
         val errorCount = diagnostics.count { it.severity == WebDiagnosticSeverity.ERROR }
@@ -360,7 +376,13 @@ class WebViewHarnessInspectorAdapter(
             WebInspectionStage.SELF_TEST -> "WebView 自测"
             WebInspectionStage.TEST_SUITE -> "WebView 测试集"
         }
-        val reportSummary = if (passed) {
+        val (blockingDiagnostics, otherDiagnostics) = diagnostics.partition {
+            it.code == "PLAIN_TEXT_REGRESSION_FAILED" ||
+                (strictScripts && it.code == "SCRIPT_CSP_VIOLATION")
+        }
+        val blockingFailure = blockingDiagnostics.isNotEmpty()
+        val checkPassed = passed && !blockingFailure
+        val reportSummary = if (checkPassed) {
             buildString {
                 append(label).append("通过")
                 selfTests.takeIf { it.isNotEmpty() }?.let { append("（${it.size} 项）") }
@@ -378,20 +400,22 @@ class WebViewHarnessInspectorAdapter(
             }
         }
         val summary = testCounts?.let {
-            if (passed) it.summary() else "${it.summary()}，测试集有警告"
+            if (checkPassed) it.summary() else "${it.summary()}，测试集有问题"
         } ?: prefixSummary?.takeIf(String::isNotBlank)?.let { "$it；$reportSummary" }
             ?: reportSummary
         return HarnessCheckResult(
-            passed = passed,
+            passed = checkPassed,
             summary = summary,
             diagnostics = (
-                extraDiagnostics +
-                    diagnostics.map(::formatDiagnostic) +
+                blockingDiagnostics.map(::formatDiagnostic) +
+                    extraDiagnostics +
+                    otherDiagnostics.map(::formatDiagnostic) +
                     visualEvidence.map(::formatVisualEvidence)
                 ).distinct(),
             artifactPath = artifactPath,
             durationMs = durationMillis,
-            testCounts = testCounts
+            testCounts = testCounts,
+            blockingFailure = blockingFailure
         )
     }
 

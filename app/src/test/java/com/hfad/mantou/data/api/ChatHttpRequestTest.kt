@@ -127,6 +127,53 @@ class ChatHttpRequestTest {
         assertEquals(1, requests.size)
     }
 
+    @Test
+    fun chatRetriesWithTheExplicitLowerOutputLimit() {
+        val requests = mutableListOf<Request>()
+        val rejection = """{"detail":[{"loc":["body","max_tokens"],"type":"less_than_equal","ctx":{"le":8192}}]}"""
+        val client = mockClient(requests, listOf(Reply(422, rejection), Reply(200, "{}")))
+
+        val request = chatRequest.copy(maxTokens = 16_384, allowLowerOutputLimit = true)
+        client.newCall(ChatHttpRequest.build(compatibleConfig, request)).execute().use {
+            assertEquals(200, it.code)
+        }
+
+        assertEquals(listOf(16_384, 8_192), requests.map { it.jsonBody()["max_tokens"].asInt })
+        assertTrue(requests.all { it.jsonBody()["messages"] == requests.first().jsonBody()["messages"] })
+    }
+
+    @Test
+    fun anthropicChatReducesTheRequiredLimitAtMostOnce() {
+        val requests = mutableListOf<Request>()
+        val first = """{"error":{"message":"max_tokens: 16384 > 8192, which is the maximum allowed"}}"""
+        val second = """{"error":{"message":"max_tokens cannot exceed 4096"}}"""
+        val client = mockClient(requests, listOf(Reply(400, first), Reply(400, second)))
+        val config = compatibleConfig.copy(apiFormat = ProviderEntity.API_FORMAT_ANTHROPIC)
+        val request = chatRequest.copy(maxTokens = 16_384, allowLowerOutputLimit = true)
+
+        client.newCall(ChatHttpRequest.build(config, request)).execute().use {
+            assertEquals(400, it.code)
+            assertEquals(second, it.body?.string())
+        }
+
+        assertEquals(listOf(16_384, 8_192), requests.map { it.jsonBody()["max_tokens"].asInt })
+        assertTrue(requests.all { it.header("x-api-key") == "test-key" })
+    }
+
+    @Test
+    fun chatDoesNotTreatAContextOverflowAsAnOutputLimitRejection() {
+        val requests = mutableListOf<Request>()
+        val error = """{"error":{"param":"max_tokens","message":"This model's maximum context length is 8192 tokens."}}"""
+        val client = mockClient(requests, listOf(Reply(400, error)))
+        val request = chatRequest.copy(maxTokens = 16_384, allowLowerOutputLimit = true)
+
+        client.newCall(ChatHttpRequest.build(compatibleConfig, request)).execute().use {
+            assertEquals(400, it.code)
+        }
+
+        assertEquals(1, requests.size)
+    }
+
     private fun Request.jsonBody(): JsonObject {
         val buffer = Buffer()
         checkNotNull(body).writeTo(buffer)

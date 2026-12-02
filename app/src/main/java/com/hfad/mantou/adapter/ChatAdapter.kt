@@ -57,6 +57,7 @@ internal class ChatAdapter(
     private var appearanceSettings = AppearanceSettingsStore.Settings()
     private var autoTextColor: Int = Color.BLACK
     private val harnessActivityRenderer = HarnessActivityRenderer()
+    private val collapsedExecutionSections = mutableMapOf<Long, MutableSet<ChatExecutionRenderer.Section>>()
 
     init {
         setHasStableIds(true)
@@ -81,7 +82,7 @@ internal class ChatAdapter(
         val message = getItem(position)
         return when {
             message.generateTaskState != null -> VIEW_TYPE_HARNESS
-            message.isStreaming && message.content.isBlank() -> VIEW_TYPE_LOADING
+            message.isStreaming && message.content.isBlank() && message.executionDetails == null -> VIEW_TYPE_LOADING
             message.role == ChatMessage.ROLE_USER -> VIEW_TYPE_USER
             else -> VIEW_TYPE_ASSISTANT
         }
@@ -217,6 +218,7 @@ internal class ChatAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
         private var appWebView: WebView? = null
         private var statusAnimatorSet: AnimatorSet? = null
+        private val executionRenderer = ChatExecutionRenderer(binding, collapsedExecutionSections)
 
         init {
             binding.root.setOnLongClickListener {
@@ -233,6 +235,7 @@ internal class ChatAdapter(
             bindMarkdown(binding.tvMessage, message.content, effectiveTextColor)
             bindImage(binding.ivImage, message.imagePath)
             bindStatus(message)
+            bindExecution(message)
 
             val previewReady = message.appHtmlPath
                 ?.takeIf(String::isNotBlank)
@@ -256,6 +259,7 @@ internal class ChatAdapter(
                         projectRoot = snapshot.contentRoot,
                         entryFile = snapshot.entryFile,
                         projectId = snapshot.manifest.projectId,
+                        strictScripts = snapshot.manifest.strictScripts,
                         revision = snapshot.version?.let { version ->
                             val prefix = if (snapshot.kind == WebAppProjectSnapshotKind.DRAFT) {
                                 "d"
@@ -315,6 +319,7 @@ internal class ChatAdapter(
 
         fun unbind() {
             binding.tvMessage.clearMarkdown()
+            executionRenderer.bind(null, false, 0, 0, 0f)
             statusAnimatorSet?.cancel()
             statusAnimatorSet = null
             clearWebViewOnly()
@@ -335,6 +340,19 @@ internal class ChatAdapter(
         fun updateContent(message: ChatMessage) {
             bindMarkdown(binding.tvMessage, message.content, effectiveTextColor)
             bindStatus(message)
+            bindExecution(message)
+        }
+
+        private fun bindExecution(message: ChatMessage) {
+            binding.tvAssistantStatus.text = if (message.isStreaming) "执行中" else "已处理"
+            binding.tvMessage.visibility = if (message.content.isBlank() || message.content == "\u200B") View.GONE else View.VISIBLE
+            executionRenderer.bind(
+                message.executionDetails,
+                message.isStreaming,
+                effectiveTextColor,
+                effectiveSecondaryColor,
+                appearanceSettings.chatTextSizeSp
+            )
         }
 
         private fun bindStatus(message: ChatMessage) {
@@ -356,15 +374,18 @@ internal class ChatAdapter(
             binding.dot2.visibility = dotVisibility
             binding.dot3.visibility = dotVisibility
 
-            statusAnimatorSet?.cancel()
-            statusAnimatorSet = null
             if (message.showStatusLoader) {
-                val animator = AnimatorInflater.loadAnimator(binding.root.context, R.animator.loading_animation)
-                if (animator is AnimatorSet) {
-                    statusAnimatorSet = animator
-                    statusAnimatorSet?.setTarget(binding.statusContainer)
-                    statusAnimatorSet?.start()
+                if (statusAnimatorSet == null) {
+                    val animator = AnimatorInflater.loadAnimator(binding.root.context, R.animator.loading_animation)
+                    if (animator is AnimatorSet) {
+                        statusAnimatorSet = animator
+                        animator.setTarget(binding.statusContainer)
+                        animator.start()
+                    }
                 }
+            } else {
+                statusAnimatorSet?.cancel()
+                statusAnimatorSet = null
             }
         }
     }
@@ -516,9 +537,12 @@ class ChatMessageDiffCallback : DiffUtil.ItemCallback<ChatMessage>() {
         if (oldItem.messageId == newItem.messageId &&
             oldItem.role == newItem.role &&
             oldItem.appHtmlPath == newItem.appHtmlPath &&
+            oldItem.isStreaming == newItem.isStreaming &&
+            (oldItem.executionDetails == null) == (newItem.executionDetails == null) &&
             (oldItem.content != newItem.content ||
                 oldItem.statusText != newItem.statusText ||
-                oldItem.showStatusLoader != newItem.showStatusLoader) &&
+                oldItem.showStatusLoader != newItem.showStatusLoader ||
+                oldItem.executionDetails != newItem.executionDetails) &&
             oldItem.role == ChatMessage.ROLE_ASSISTANT) {
             return "content_changed"
         }

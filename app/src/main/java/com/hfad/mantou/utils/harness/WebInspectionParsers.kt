@@ -90,11 +90,12 @@ internal object WebInspectionParsers {
         }.toList()
     }
 
-    fun injectRuntimeHarness(html: String, harnessScript: String): String {
-        if (html.contains(GeneratedAppWebViewInspector.RUNTIME_HARNESS_MARKER)) return html
+    fun injectRuntimeHarness(html: String, harnessScript: String?): String {
+        if (harnessScript != null && html.contains(GeneratedAppWebViewInspector.RUNTIME_HARNESS_MARKER)) return html
 
         val favicon = if (hasExplicitIcon(html)) "" else EMPTY_FAVICON_LINK
-        val injection = favicon + "<script>$harnessScript</script>"
+        val injection = favicon + (harnessScript?.let { "<script>$it</script>" } ?: "")
+        if (injection.isEmpty()) return html
         val head = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE).find(html)
         if (head != null) {
             val offset = head.range.last + 1
@@ -127,12 +128,16 @@ internal object WebInspectionParsers {
         val isSyntaxError = message.contains("SyntaxError", ignoreCase = true)
         val isResourceError = message.contains("Failed to load resource", ignoreCase = true) ||
             message.contains("net::ERR_", ignoreCase = true)
+        val isScriptCspError = message.contains("Content Security Policy", ignoreCase = true) &&
+            (message.contains("script-src", ignoreCase = true) || message.contains("unsafe-eval", ignoreCase = true))
         val category = when {
+            isScriptCspError -> WebDiagnosticCategory.JAVASCRIPT
             isSyntaxError -> WebDiagnosticCategory.JAVASCRIPT
             isResourceError -> WebDiagnosticCategory.RESOURCE
             else -> WebDiagnosticCategory.CONSOLE
         }
         val code = when {
+            isScriptCspError -> "SCRIPT_CSP_VIOLATION"
             isSyntaxError -> "JS_SYNTAX_ERROR"
             isResourceError -> "RESOURCE_CONSOLE_ERROR"
             message.contains("Unhandled", ignoreCase = true) ||

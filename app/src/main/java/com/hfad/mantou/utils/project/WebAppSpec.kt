@@ -41,6 +41,7 @@ enum class WebAppAcceptanceAssertionType {
     HIDDEN,
     TEXT_EQUALS,
     TEXT_CONTAINS,
+    PLAIN_TEXT,
     VALUE_EQUALS,
     ATTRIBUTE_EQUALS,
     COUNT_EQUALS,
@@ -142,6 +143,11 @@ data class WebAppAcceptanceCriterion(
 data class WebAppAcceptanceContract(
     val criteria: List<WebAppAcceptanceCriterion>
 )
+
+internal const val PLAIN_TEXT_SAMPLE = "<b>馒头文本检查</b>"
+
+internal fun WebAppAcceptanceCriterion.checksPlainText(): Boolean =
+    (expected.orEmpty() + reopenExpected.orEmpty()).any { it.type == WebAppAcceptanceAssertionType.PLAIN_TEXT }
 
 internal object WebAppSpecPolicy {
     fun preservesBaseline(
@@ -566,6 +572,15 @@ object WebAppSpecValidator {
                     diagnostics = diagnostics
                 )
             }
+            if (criterion.checksPlainText() && (criterion.setup.orEmpty() + criterion.actions.orEmpty()).none {
+                    it.type == WebAppAcceptanceActionType.INPUT && it.value == PLAIN_TEXT_SAMPLE
+                }
+            ) {
+                diagnostics += error(
+                    "APP_SPEC_PLAIN_TEXT_SAMPLE_MISSING",
+                    "PLAIN_TEXT in ${criterion.id} requires an INPUT action with the fixed sample $PLAIN_TEXT_SAMPLE"
+                )
+            }
             val reopenExpected = criterion.reopenExpected.orEmpty()
             if (reopenExpected.isNotEmpty()) {
                 if (persistence != WebAppStatePersistence.MANTOU_STORAGE ||
@@ -759,6 +774,12 @@ object WebAppSpecValidator {
             diagnostics += error(
                 "APP_SPEC_STORAGE_ASSERTION_UNEXPECTED",
                 "STORAGE_EQUALS assertion in $criterionId requires MANTOU_STORAGE persistence"
+            )
+        }
+        if (assertion.type == WebAppAcceptanceAssertionType.PLAIN_TEXT && assertion.value != null) {
+            diagnostics += error(
+                "APP_SPEC_PLAIN_TEXT_VALUE_UNEXPECTED",
+                "PLAIN_TEXT in $criterionId uses the fixed sample and takes no value"
             )
         }
         val valueRequired = assertion.type == WebAppAcceptanceAssertionType.TEXT_EQUALS ||

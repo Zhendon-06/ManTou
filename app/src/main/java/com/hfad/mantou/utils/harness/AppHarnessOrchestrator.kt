@@ -260,7 +260,7 @@ class AppHarnessOrchestrator(
                     stage = GenerateTaskState.Stage.MODEL,
                     outcome = GenerateTaskState.Outcome.RUNNING,
                     message = when (activePurpose) {
-                        HarnessModelPurpose.INITIAL -> "正在请求模型规划并生成下一个项目文件"
+                        HarnessModelPurpose.INITIAL -> "正在请求模型处理项目文件"
                         HarnessModelPurpose.TOOL_FOLLOW_UP -> "正在把工具结果回传模型"
                         HarnessModelPurpose.REPAIR -> "正在请求模型规划下一项诊断修复"
                     },
@@ -275,7 +275,8 @@ class AppHarnessOrchestrator(
                         iteration = iteration,
                         messages = messages.toList(),
                         diagnostics = feedback?.diagnostics.orEmpty().let(::compactDiagnostics),
-                        metadata = request.metadata
+                        metadata = request.metadata,
+                        reserveRecoveryTurn = ::reserveModelTurn
                     ),
                     emit = { stage, outcome, message, diagnostics ->
                         emit(
@@ -530,6 +531,7 @@ class AppHarnessOrchestrator(
 
             scheduledTasks.forEachIndexed { taskIndex, task ->
                 currentCoroutineContext().ensureActive()
+                if (task.path in request.completedFileTasks) return@forEachIndexed
                 val taskStartedAt = System.nanoTime()
                 val taskNumber = taskIndex + 1
                 val taskMetadata = request.metadata + mapOf(
@@ -605,6 +607,7 @@ class AppHarnessOrchestrator(
                             purpose = activePurpose,
                             iteration = iteration,
                             messages = taskMessages.toList(),
+                            reserveRecoveryTurn = ::reserveModelTurn,
                             metadata = taskMetadata
                         ),
                         emit = { stage, outcome, message, diagnostics ->
@@ -799,7 +802,7 @@ class AppHarnessOrchestrator(
                 stage = stage,
                 outcome = if (result.passed) {
                     GenerateTaskState.Outcome.PASSED
-                } else if (reportOnly) {
+                } else if (reportOnly && !result.blockingFailure) {
                     GenerateTaskState.Outcome.WARNING
                 } else {
                     GenerateTaskState.Outcome.FAILED
@@ -904,7 +907,7 @@ class AppHarnessOrchestrator(
                             )
                             gate = HarnessGate.TEST_SUITE
                             transitionReason = "shallow_acceptance_passed"
-                        } else if (request.shallowAcceptance) {
+                        } else if (request.shallowAcceptance || result.blockingFailure) {
                             runCodingIteration(
                                 purpose = HarnessModelPurpose.REPAIR,
                                 feedback = result.toRepairFeedback(HarnessCheckKind.SELF_TEST)
@@ -975,7 +978,7 @@ class AppHarnessOrchestrator(
                         } else {
                             null
                         }
-                        if (result.passed || request.shallowAcceptance) {
+                        if (result.passed || (request.shallowAcceptance && !result.blockingFailure)) {
                             emit(
                                 stage = GenerateTaskState.Stage.DELIVER,
                                 outcome = if (selfTestBypassed || !result.passed) {

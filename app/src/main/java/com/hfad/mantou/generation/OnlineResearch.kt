@@ -68,14 +68,24 @@ internal data class ResearchFindings(
 ) {
     fun planningContext(): String = context(downloads.associate { it.image.id to it.relativePath() })
 
-    suspend fun install(root: () -> File): ResearchContext {
+    suspend fun install(root: () -> File): ResearchContext = installAssets { it.saveAt(root()) }
+
+    suspend fun installInLinux(write: suspend (String, ByteArray) -> Unit): ResearchContext =
+        installAssets { download ->
+            val path = download.relativePath()
+            write(path, download.bytes)
+            write("$path.credits.txt", download.attribution().toByteArray())
+            path
+        }
+
+    private suspend fun installAssets(save: suspend (SearchImageBytes) -> String): ResearchContext {
         if (downloads.isEmpty()) return ResearchContext(context(emptyMap()), publishedNotes())
         return withContext(Dispatchers.IO) {
             val localPaths = mutableMapOf<Long, String>()
             for (download in downloads) {
                 ensureActive()
                 try {
-                    localPaths[download.image.id] = download.saveAt(root())
+                    localPaths[download.image.id] = save(download)
                 } catch (_: IOException) {
                     // Other successfully saved photos remain usable.
                 } catch (_: IllegalStateException) {
@@ -120,20 +130,22 @@ internal data class ResearchFindings(
         fun SearchImageBytes.relativePath(): String =
             "assets/search/commons-${image.id}-${WebProjectPaths.sha256(bytes).take(20)}.$extension"
 
+        fun SearchImageBytes.attribution(): String = buildString {
+            appendLine("作品：${image.title}")
+            if (image.creator.isNotBlank()) appendLine("作者：${image.creator}")
+            appendLine("许可：${image.license}")
+            image.licenseUrl?.let { appendLine("许可链接：$it") }
+            appendLine("来源：${image.sourceUrl}")
+            appendLine("素材为通过 Wikimedia Commons 获取的原图或缩放版本。")
+        }
+
         fun SearchImageBytes.saveAt(root: File): String = synchronized(assetLock) {
             val path = relativePath()
             val target = WebProjectPaths.resolve(root, path)
             val credits = WebProjectPaths.resolve(root, "$path.credits.txt")
             val folder = target.parentFile ?: throw IOException()
             Files.createDirectories(folder.toPath())
-            val attribution = buildString {
-                appendLine("作品：${image.title}")
-                if (image.creator.isNotBlank()) appendLine("作者：${image.creator}")
-                appendLine("许可：${image.license}")
-                image.licenseUrl?.let { appendLine("许可链接：$it") }
-                appendLine("来源：${image.sourceUrl}")
-                appendLine("素材为通过 Wikimedia Commons 获取的原图或缩放版本。")
-            }
+            val attribution = attribution()
             val matchingCredits = credits.isFile && credits.length() == attribution.toByteArray().size.toLong() &&
                 credits.readText() == attribution
             if (credits.exists() && !matchingCredits) throw IOException("图片署名路径已被占用")

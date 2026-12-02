@@ -22,6 +22,8 @@ class WebProjectContentServer private constructor(
     val originHost: String,
     val files: List<ProjectFile>,
     private val htmlTransformer: ((String) -> String)?,
+    private val strictScripts: Boolean,
+    runtimeScriptPrelude: String?,
     private val traceRunId: String,
     private val traceIteration: Int?,
     private val traceLogger: HarnessTraceLogger
@@ -74,12 +76,27 @@ class WebProjectContentServer private constructor(
     val entryUrl: String = origin + revisionBasePath + encodeRelativePath(entryRelativePath)
 
     private val filesByRelativePath = files.associateBy(ProjectFile::relativePath)
+    private val runtimeScript = if (strictScripts) assembleRuntimeScript(runtimeScriptPrelude) else null
+    private val contentSecurityPolicy = if (strictScripts) STRICT_CONTENT_SECURITY_POLICY
+        else DEFAULT_CONTENT_SECURITY_POLICY
 
     fun intercept(request: WebResourceRequest): WebResourceResponse? = intercept(request, null)
 
     internal fun intercept(
         request: WebResourceRequest,
         entryHtmlTransformer: ((String) -> String)?
+    ): WebResourceResponse? = intercept(request, entryHtmlTransformer, runtimeScript)
+
+    internal fun interceptWithRuntimePrelude(prelude: String): (WebResourceRequest) -> WebResourceResponse? {
+        check(strictScripts)
+        val script = assembleRuntimeScript(prelude)
+        return { request -> intercept(request, null, script) }
+    }
+
+    private fun intercept(
+        request: WebResourceRequest,
+        entryHtmlTransformer: ((String) -> String)?,
+        runtimeScript: ByteArray?
     ): WebResourceResponse? {
         val startedAt = System.nanoTime()
         var requestUrl = ""
@@ -88,6 +105,9 @@ class WebProjectContentServer private constructor(
         return try {
             requestUrl = request.url.toString()
             normalizedMethod = normalizeMethod(request.method.orEmpty())
+            if (runtimeScript != null && requestUrl == origin + RUNTIME_SCRIPT_PATH) {
+                return runtimeScriptResponse(runtimeScript, normalizedMethod)
+            }
             val resolved = resolveInternal(requestUrl, normalizedMethod)
             resolution = resolved
             val response = when (resolved) {
@@ -104,7 +124,12 @@ class WebProjectContentServer private constructor(
                     } else {
                         htmlTransformer
                     }
-                    resourceResponse(resolved, transform)
+                    val htmlTransform = if (strictScripts) {
+                        { html: String ->
+                            AppGenerator.withExternalRuntimeGuard(transform?.invoke(html) ?: html, RUNTIME_SCRIPT_PATH)
+                        }
+                    } else transform
+                    resourceResponse(resolved, htmlTransform)
                 }
             }
             traceResolution(
@@ -202,7 +227,7 @@ class WebProjectContentServer private constructor(
                 revisionScoped = revisionScoped,
                 html = mimeType == MIME_HTML
             ),
-            transformHtml = mimeType == MIME_HTML && htmlTransformer != null,
+            transformHtml = mimeType == MIME_HTML && (strictScripts || htmlTransformer != null),
             headOnly = normalizedMethod == "HEAD"
         )
     }
@@ -264,6 +289,23 @@ class WebProjectContentServer private constructor(
         )
     }
 
+    private fun assembleRuntimeScript(prelude: String?): ByteArray =
+        listOfNotNull(prelude, AppGenerator.runtimeGuardScript).joinToString("\n").toByteArray(Charsets.UTF_8)
+
+    private fun runtimeScriptResponse(bytes: ByteArray, method: String): WebResourceResponse {
+        if (method != "GET" && method != "HEAD") {
+            return errorResponse(Resolution.Error(405, "Method Not Allowed", "Only GET and HEAD are supported"))
+        }
+        return WebResourceResponse(
+            MIME_JAVASCRIPT,
+            "UTF-8",
+            200,
+            "OK",
+            mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"),
+            ByteArrayInputStream(if (method == "HEAD") ByteArray(0) else bytes)
+        )
+    }
+
     private fun errorResponse(error: Resolution.Error): WebResourceResponse {
         val body = error.message.toByteArray(Charsets.UTF_8)
         return WebResourceResponse(
@@ -273,7 +315,7 @@ class WebProjectContentServer private constructor(
             error.reasonPhrase,
             mapOf(
                 "Cache-Control" to "no-store",
-                "Content-Security-Policy" to DEFAULT_CONTENT_SECURITY_POLICY,
+                "Content-Security-Policy" to contentSecurityPolicy,
                 "X-Content-Type-Options" to "nosniff"
             ),
             ByteArrayInputStream(body)
@@ -419,14 +461,18 @@ class WebProjectContentServer private constructor(
     ): Map<String, String> = buildMap {
         put(
             "Cache-Control",
-            if (revisionScoped) "public, max-age=31536000, immutable" else "no-cache"
+            when {
+                strictScripts && html -> "no-store"
+                revisionScoped -> "public, max-age=31536000, immutable"
+                else -> "no-cache"
+            }
         )
         put("ETag", "\"$revision-${shortHash(projectFile.relativePath)}\"")
         put("X-Content-Type-Options", "nosniff")
         put("Cross-Origin-Resource-Policy", "same-origin")
         put("Referrer-Policy", "no-referrer")
         if (html) {
-            put("Content-Security-Policy", DEFAULT_CONTENT_SECURITY_POLICY)
+            put("Content-Security-Policy", contentSecurityPolicy)
             put("X-Frame-Options", "DENY")
             put("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         }
@@ -440,10 +486,11 @@ class WebProjectContentServer private constructor(
         const val DEFAULT_MAX_FILE_BYTES = 8L * 1024L * 1024L
         const val DEFAULT_MAX_PROJECT_BYTES = 32L * 1024L * 1024L
 
+        internal const val STRICT_SCRIPTS_METADATA_KEY = "strict_scripts"
         private const val MOUNT_SEGMENT = "__mantou_project__"
-        private const val DEFAULT_CONTENT_SECURITY_POLICY =
+        private const val RUNTIME_SCRIPT_PATH = "/.mantou/runtime.js"
+        private const val BASE_CONTENT_SECURITY_POLICY =
             "default-src 'self' data: blob:; " +
-                "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; " +
                 "style-src 'self' 'unsafe-inline'; " +
                 "img-src 'self' data: blob:; " +
                 "font-src 'self' data:; " +
@@ -451,6 +498,10 @@ class WebProjectContentServer private constructor(
                 "connect-src 'self'; " +
                 "worker-src 'self' blob:; " +
                 "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        private const val DEFAULT_CONTENT_SECURITY_POLICY =
+            BASE_CONTENT_SECURITY_POLICY + "; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:"
+        private const val STRICT_CONTENT_SECURITY_POLICY =
+            BASE_CONTENT_SECURITY_POLICY + "; script-src 'self'; script-src-attr 'none'"
         private const val MIME_JAVASCRIPT = "application/javascript"
         private const val MIME_JSON = "application/json"
         private const val MIME_BINARY = "application/octet-stream"
@@ -467,7 +518,9 @@ class WebProjectContentServer private constructor(
             htmlTransformer: ((String) -> String)? = null,
             runId: String = UNTRACKED_RUN_ID,
             iteration: Int? = null,
-            traceLogger: HarnessTraceLogger = NO_OP_TRACE_LOGGER
+            traceLogger: HarnessTraceLogger = NO_OP_TRACE_LOGGER,
+            strictScripts: Boolean = false,
+            runtimeScriptPrelude: String? = null
         ): WebProjectContentServer {
             val normalizedRunId = runId.ifBlank { UNTRACKED_RUN_ID }
             val createStartedAt = System.nanoTime()
@@ -565,6 +618,8 @@ class WebProjectContentServer private constructor(
                     originHost = originHostForIdentity(identity),
                     files = files,
                     htmlTransformer = htmlTransformer,
+                    strictScripts = strictScripts,
+                    runtimeScriptPrelude = runtimeScriptPrelude,
                     traceRunId = normalizedRunId,
                     traceIteration = iteration,
                     traceLogger = traceLogger

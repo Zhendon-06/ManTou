@@ -95,7 +95,8 @@ def main(assets, node):
     guest = ROOT / "scripts/linux-guest"
     packages = [line.split() for line in (guest / "packages.sha256").read_text().splitlines() if line.strip()]
     module_names = {"9p.ko.gz", "9pnet.ko.gz", "9pnet_virtio.ko.gz", "fscache.ko.gz",
-                    "netfs.ko.gz", "modules.dep", "modules.alias", "modules.builtin"}
+                    "netfs.ko.gz", "modules.dep", "modules.alias", "modules.builtin",
+                    "sd_mod.ko.gz", "ext4.ko.gz", "mbcache.ko.gz", "jbd2.ko.gz", "crc16.ko.gz"}
     for digest, package in packages:
         print(f"Adding {package}", flush=True)
         path = fetch(f"{MAIN}/{package}", sha256=digest)
@@ -112,7 +113,7 @@ def main(assets, node):
     for name in ["mnt", "tmp", "workspace"]:
         mode = 0o1777 if name == "tmp" else 0o755
         nodes[name] = (stat.S_IFDIR | mode, b"")
-    for name in ["init", "runner.py"]:
+    for name in ["init", "runner.py", "workspace_disk.py", "transcript_pdf.py"]:
         data = (guest / name).read_bytes().replace(b"\r\n", b"\n")
         nodes[name] = (stat.S_IFREG | 0o755, data)
     for name in list(nodes):

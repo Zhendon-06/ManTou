@@ -199,6 +199,7 @@ internal enum class WorkspaceFileOpenMode {
     JSON,
     TEXT,
     IMAGE,
+    PDF,
     UNSUPPORTED
 }
 
@@ -226,7 +227,8 @@ internal object WorkspaceFileOpenPolicy {
     fun modeForWorkspacePath(displayPath: String, fileName: String): WorkspaceFileOpenMode {
         val defaultMode = modeFor(fileName)
         return when {
-            displayPath.startsWith("${ConversationWorkspace.ROOT_PATH}/") &&
+            displayPath.startsWith("/linux/") && extensionOf(fileName) == "pdf" -> WorkspaceFileOpenMode.PDF
+            (displayPath.startsWith("${ConversationWorkspace.ROOT_PATH}/") || displayPath.startsWith("/linux/")) &&
                 extensionOf(fileName) in imageExtensions -> WorkspaceFileOpenMode.IMAGE
             defaultMode == WorkspaceFileOpenMode.WEB_APP -> WorkspaceFileOpenMode.CODE_VIEWER
             defaultMode == WorkspaceFileOpenMode.JSON -> WorkspaceFileOpenMode.CODE_VIEWER

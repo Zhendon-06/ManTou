@@ -8,6 +8,7 @@ import com.hfad.mantou.utils.project.WebAppAcceptanceContract
 import com.hfad.mantou.utils.project.WebAppAcceptanceCriterion
 import com.hfad.mantou.utils.project.WebAppAcceptancePriority
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -75,7 +76,7 @@ class GeneratedAppHarnessScriptsTest {
 
         assertTrue(script.contains("qualityCases"))
         assertTrue(script.contains("acceptanceCases"))
-        assertTrue(script.contains("new Function"))
+        assertFalse(script.contains("new Function"))
     }
 
     @Test

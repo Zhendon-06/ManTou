@@ -54,6 +54,22 @@ class WebProjectContentServerTest {
     }
 
     @Test
+    fun strictProjectsUseOnlyLocalScriptSources() {
+        val root = temporaryFolder.newFolder("strict-scripts")
+        val entry = write(root, "index.html", "<!DOCTYPE html><html><head></head><body></body></html>")
+        val strict = WebProjectContentServer.create(root, entry, strictScripts = true)
+        val legacy = WebProjectContentServer.create(root, entry)
+
+        val response = strict.resolve(strict.entryUrl) as WebProjectContentServer.Resolution.Resource
+        val policy = response.headers.getValue("Content-Security-Policy")
+        assertTrue(policy.contains("script-src 'self'; script-src-attr 'none'"))
+        assertFalse(policy.contains("'unsafe-eval'"))
+        assertEquals("no-store", response.headers["Cache-Control"])
+        val legacyResponse = legacy.resolve(legacy.entryUrl) as WebProjectContentServer.Resolution.Resource
+        assertTrue(legacyResponse.headers.getValue("Content-Security-Policy").contains("'unsafe-eval'"))
+    }
+
+    @Test
     fun blocksExternalOriginsUnsafePathsAndHiddenMetadata() {
         val root = temporaryFolder.newFolder("blocked-project")
         val entry = write(root, "index.html", "<!DOCTYPE html><html></html>")

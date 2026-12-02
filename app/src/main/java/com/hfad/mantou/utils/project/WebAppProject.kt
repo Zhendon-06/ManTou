@@ -40,7 +40,8 @@ data class WebAppProjectManifest(
     val entryPoint: String = DEFAULT_ENTRY_POINT,
     val stateFile: String? = null,
     val files: List<WebAppProjectFile> = emptyList(),
-    val appSpec: WebAppSpec? = null
+    val appSpec: WebAppSpec? = null,
+    val strictScripts: Boolean = false
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1

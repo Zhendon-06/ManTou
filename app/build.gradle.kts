@@ -23,7 +23,8 @@ if (includeLinuxRuntime) {
         )
         workingDir(rootProject.projectDir)
         inputs.file(rootProject.file("scripts/build_linux_runtime.py"))
-        inputs.files(listOf("init", "runner.py", "snapshot.mjs", "packages.sha256")
+        inputs.file(project.file("src/main/assets/linux-runtime/workspace-disk.mjs"))
+        inputs.files(listOf("init", "runner.py", "workspace_disk.py", "transcript_pdf.py", "snapshot.mjs", "packages.sha256")
             .map { rootProject.file("scripts/linux-guest/$it") })
         outputs.dir(output)
     }

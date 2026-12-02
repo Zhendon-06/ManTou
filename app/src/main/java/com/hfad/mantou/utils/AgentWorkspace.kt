@@ -2,7 +2,14 @@ package com.hfad.mantou.utils
 
 import android.content.Context
 import com.hfad.mantou.tool.generated.GeneratedMantouToolsDoc
+import com.hfad.mantou.utils.linux.AndroidLinuxWorkspace
+import com.hfad.mantou.utils.linux.LinuxWorkspaceDisk
 import com.hfad.mantou.utils.project.ConversationWorkspace
+import com.hfad.mantou.utils.project.WebProjectPaths
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -14,10 +21,23 @@ object AgentWorkspace {
     const val TOOL_DOC_DIR = "ManTou_Tool"
     private const val AGENT_DIR = "agent"
     private const val MEMORY_DIR = "memory"
-    private const val SOUL_FILE = "SOUL.md"
-    private const val CHAT_FILE = "CHAT.md"
-    private const val RECONNECT_RESUME_FILE = "RECONNECT_RESUME.md"
-    private const val MEMORY_FILE = "MEMORY.md"
+    private val memoryWriteLock = Mutex()
+
+    internal enum class Document(val path: String) {
+        SOUL("$AGENT_DIR/SOUL.md"),
+        CHAT("$AGENT_DIR/CHAT.md"),
+        RECONNECT_RESUME("$AGENT_DIR/RECONNECT_RESUME.md"),
+        MEMORY("$MEMORY_DIR/MEMORY.md");
+
+        val fileName: String get() = path.substringAfterLast('/')
+    }
+
+    internal val defaultDirectories = listOf(AGENT_DIR, MEMORY_DIR, TOOL_DOC_DIR, WEB_DIR, ConversationWorkspace.DIRECTORY)
+    internal val initiallyExpandedDirectories = setOf(AGENT_DIR, MEMORY_DIR, ConversationWorkspace.DIRECTORY)
+
+    internal fun defaultFiles(): Map<String, String> =
+        Document.entries.associate { it.path to defaultText(it) } +
+            toolDocuments().mapKeys { (name, _) -> "$TOOL_DOC_DIR/$name" }
 
     fun ensureWorkspace(context: Context) {
         webDir(context).mkdirs()
@@ -27,55 +47,65 @@ object AgentWorkspace {
         agentDir(context).mkdirs()
         memoryDir(context).mkdirs()
 
-        writeIfMissing(soulFile(context), DEFAULT_SOUL)
-        writeIfMissing(chatFile(context), DEFAULT_CHAT)
-        writeIfMissing(reconnectResumeFile(context), DEFAULT_RECONNECT_RESUME)
-        writeIfMissing(memoryFile(context), DEFAULT_MEMORY)
+        Document.entries.forEach { document ->
+            val file = File(context.filesDir, document.path)
+            if (!file.exists()) file.writeText(defaultText(document))
+        }
     }
 
-    fun buildSystemPrompt(context: Context): String {
-        ensureWorkspace(context)
+    suspend fun buildSystemPrompt(context: Context): String {
+        val documents = readDocuments(context)
         return listOf(
             "# Agent Identity",
-            soulFile(context).readText(),
+            documents.getValue(Document.SOUL),
             "# Conversation Contract",
-            chatFile(context).readText(),
+            documents.getValue(Document.CHAT),
             "# Memory",
-            memoryFile(context).readText()
+            documents.getValue(Document.MEMORY)
         ).joinToString("\n\n")
     }
 
-    fun memoryDocuments(context: Context): List<WorkspaceMemoryDocument> {
-        ensureWorkspace(context)
-        return listOf(
-            WorkspaceMemoryDocument(SOUL_FILE, "Agent 灵魂", soulFile(context)),
-            WorkspaceMemoryDocument(CHAT_FILE, "纯聊天系统提示词", chatFile(context)),
-            WorkspaceMemoryDocument(RECONNECT_RESUME_FILE, "断线续写提示词", reconnectResumeFile(context)),
-            WorkspaceMemoryDocument(MEMORY_FILE, "长期记忆", memoryFile(context))
-        )
+    internal suspend fun readDocuments(context: Context): Map<Document, String> =
+        if (AndroidLinuxWorkspace.isAvailable(context)) {
+            val stored = LinuxWorkspaceDisk.agentDocuments(context)
+            Document.entries.associateWith { stored[it.path] ?: defaultText(it) }
+        } else {
+            withContext(Dispatchers.IO) {
+                ensureWorkspace(context)
+                Document.entries.associateWith { File(context.filesDir, it.path).readText() }
+            }
+        }
+
+    internal suspend fun saveDocument(context: Context, document: Document, text: String) {
+        if (AndroidLinuxWorkspace.isAvailable(context)) {
+            LinuxWorkspaceDisk.put(context, LinuxWorkspaceDisk.resolve(LinuxWorkspaceDisk.ROOT, document.path),
+                text.toByteArray(), replace = true)
+        } else {
+            withContext(Dispatchers.IO) {
+                ensureWorkspace(context)
+                WebProjectPaths.writeTextAtomically(File(context.filesDir, document.path), text)
+            }
+        }
     }
 
-    fun buildReconnectResumePrompt(
+    suspend fun buildReconnectResumePrompt(
         context: Context,
         partialContent: String
     ): String {
-        ensureWorkspace(context)
-        val template = reconnectResumeFile(context).readText().trim()
+        val template = readDocuments(context).getValue(Document.RECONNECT_RESUME).trim()
         return template.replace("{{PARTIAL_ANSWER}}", partialContent.trim())
     }
 
-    fun appendExplicitMemoryIfNeeded(context: Context, userMessage: String): Boolean {
+    suspend fun appendExplicitMemoryIfNeeded(context: Context, userMessage: String): Boolean {
         val memory = extractExplicitMemory(userMessage) ?: return false
-        ensureWorkspace(context)
-
-        val file = memoryFile(context)
-        val current = file.readText()
-        val recordedMemory = current.substringAfter("## 已记录记忆", "")
-        if (recordedMemory.contains(memory)) return false
-
-        val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
-        file.appendText("\n- $timestamp：$memory\n")
-        return true
+        return memoryWriteLock.withLock {
+            val current = readDocuments(context).getValue(Document.MEMORY)
+            val recordedMemory = current.substringAfter("## 已记录记忆", "")
+            if (recordedMemory.contains(memory)) return@withLock false
+            val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+            saveDocument(context, Document.MEMORY, "$current\n- $timestamp：$memory\n")
+            true
+        }
     }
 
     fun loadWorkspaceTree(context: Context): List<WorkspaceNode> {
@@ -95,9 +125,7 @@ object AgentWorkspace {
         displayPath = displayPath,
         isDirectory = true,
         level = level,
-        defaultExpanded = level == 0 || (level == 1 && dir.name in setOf(
-            AGENT_DIR, MEMORY_DIR, ConversationWorkspace.DIRECTORY
-        )),
+        defaultExpanded = level == 0 || (level == 1 && dir.name in initiallyExpandedDirectories),
         children = workspace.children(dir).map { file ->
             val path = "$displayPath/${file.name}"
             if (file.isDirectory) folderNode(workspace, file, path, level + 1)
@@ -162,23 +190,15 @@ object AgentWorkspace {
     private fun toolDocDir(context: Context) = File(context.filesDir, TOOL_DOC_DIR)
     private fun agentDir(context: Context) = File(context.filesDir, AGENT_DIR)
     private fun memoryDir(context: Context) = File(context.filesDir, MEMORY_DIR)
-    private fun soulFile(context: Context) = File(agentDir(context), SOUL_FILE)
-    private fun chatFile(context: Context) = File(agentDir(context), CHAT_FILE)
-    private fun reconnectResumeFile(context: Context) = File(agentDir(context), RECONNECT_RESUME_FILE)
-    private fun memoryFile(context: Context) = File(memoryDir(context), MEMORY_FILE)
+    private fun defaultText(document: Document): String = when (document) {
+        Document.SOUL -> DEFAULT_SOUL
+        Document.CHAT -> DEFAULT_CHAT
+        Document.RECONNECT_RESUME -> DEFAULT_RECONNECT_RESUME
+        Document.MEMORY -> DEFAULT_MEMORY
+    }.trimIndent() + "\n"
 
-    private fun writeIfMissing(file: File, content: String) {
-        if (!file.exists()) file.writeText(content.trimIndent() + "\n")
-    }
-
-    private fun syncToolDocuments(context: Context) {
-        val directory = toolDocDir(context)
+    private fun toolDocuments(): Map<String, String> {
         val documents = GeneratedMantouToolsDoc.tools
-        val expectedFiles = buildSet {
-            add(TOOL_DOC_INDEX_FILE)
-            documents.forEach { add("${it.name}.md") }
-        }
-
         val indexContent = buildString {
             appendLine(GENERATED_TOOL_DOC_MARKER)
             appendLine("# ManTou Tool 文档")
@@ -189,17 +209,22 @@ object AgentWorkspace {
                 appendLine("- `${document.name}.md`")
             }
         }
-        writeIfChanged(File(directory, TOOL_DOC_INDEX_FILE), indexContent)
+        return mapOf(TOOL_DOC_INDEX_FILE to indexContent) + documents.associate {
+            "${it.name}.md" to "$GENERATED_TOOL_DOC_MARKER\n${it.markdown.trim()}\n"
+        }
+    }
 
-        documents.forEach { document ->
-            val content = "$GENERATED_TOOL_DOC_MARKER\n${document.markdown.trim()}\n"
-            writeIfChanged(File(directory, "${document.name}.md"), content)
+    private fun syncToolDocuments(context: Context) {
+        val directory = toolDocDir(context)
+        val documents = toolDocuments()
+        documents.forEach { (name, content) ->
+            writeIfChanged(File(directory, name), content)
         }
 
         directory.listFiles()
             ?.asSequence()
             ?.filter { it.isFile && it.extension.equals("md", ignoreCase = true) }
-            ?.filterNot { it.name in expectedFiles }
+            ?.filterNot { it.name in documents }
             ?.filter { file ->
                 runCatching { file.bufferedReader().use { it.readLine() } == GENERATED_TOOL_DOC_MARKER }
                     .getOrDefault(false)
@@ -350,10 +375,4 @@ data class WorkspaceNode(
     val absolutePath: String? = null,
     val defaultExpanded: Boolean = false,
     val children: List<WorkspaceNode> = emptyList()
-)
-
-data class WorkspaceMemoryDocument(
-    val fileName: String,
-    val description: String,
-    val file: File
 )

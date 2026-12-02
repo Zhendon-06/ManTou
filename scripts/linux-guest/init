@@ -7,8 +7,7 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 modprobe 9p
 modprobe 9pnet_virtio
+modprobe sd_mod
+modprobe ext4
 mount -t 9p -o trans=virtio,version=9p2000.L host9p /mnt
 python3 -B --check-hash-based-pycs never /runner.py
-printf '\nMANTOU_JOB_DONE\n' >/dev/ttyS0
-trap - EXIT
-exec sleep infinity

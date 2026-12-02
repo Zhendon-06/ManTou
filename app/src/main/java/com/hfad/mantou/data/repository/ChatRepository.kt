@@ -225,13 +225,19 @@ class ChatRepository(private val chatDao: ChatDao) {
      * - 语义上更清晰：发送用户消息 vs 添加AI回复
      * - 便于后续扩展（比如AI消息可能需要特殊处理）
      */
-    suspend fun addAssistantMessage(sessionId: Long, content: String, appHtmlPath: String? = null): Long {
+    suspend fun addAssistantMessage(
+        sessionId: Long,
+        content: String,
+        appHtmlPath: String? = null,
+        executionDetailsJson: String? = null
+    ): Long {
         return chatDao.insertMessage(ChatMessageEntity(
             sessionId = sessionId,
             role = "assistant",
             content = content,
             timestamp = System.currentTimeMillis(),
-            appHtmlPath = appHtmlPath
+            appHtmlPath = appHtmlPath,
+            executionDetailsJson = executionDetailsJson
         ))
     }
 

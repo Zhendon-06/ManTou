@@ -3,6 +3,7 @@ package com.hfad.mantou.utils.project
 import com.google.gson.Gson
 import com.hfad.mantou.utils.LocalDiffFileTool
 import com.hfad.mantou.utils.WebProjectContentServer
+import com.hfad.mantou.utils.linux.LinuxWorkspaceDisk
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
@@ -210,9 +211,12 @@ internal class ConversationWorkspace(private val filesDir: File) {
     }
 
     fun directory(path: String?): File {
-        if (path == null || path == ROOT_PATH) return filesDir.canonicalFile
-        require(path.startsWith("$ROOT_PATH/")) { "无效的工作区目录" }
-        val target = WebProjectPaths.resolve(filesDir, path.removePrefix("$ROOT_PATH/"))
+        if (path == null || path == ROOT_PATH || path == LinuxWorkspaceDisk.ROOT) return filesDir.canonicalFile
+        val relative = if (LinuxWorkspaceDisk.isPath(path)) LinuxWorkspaceDisk.relative(path) else {
+            require(path.startsWith("$ROOT_PATH/")) { "无效的工作区目录" }
+            path.removePrefix("$ROOT_PATH/")
+        }
+        val target = WebProjectPaths.resolve(filesDir, relative)
         check(target.isDirectory && isVisible(target)) { "工作区目录不存在" }
         return target
     }
@@ -424,6 +428,7 @@ internal class ConversationWorkspace(private val filesDir: File) {
 
         fun restoreSelection(saved: String?): String? = when {
             saved == null || saved == ROOT_PATH -> null
+            LinuxWorkspaceDisk.isPath(saved) -> saved
             saved.startsWith("$ROOT_PATH/") -> saved
             else -> "$ROOT_PATH/$DIRECTORY/$saved"
         }

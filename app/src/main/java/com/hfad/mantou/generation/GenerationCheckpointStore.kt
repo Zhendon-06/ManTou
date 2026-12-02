@@ -14,7 +14,8 @@ internal data class GenerationCheckpoint(
     val partialResponse: String = "",
     val revision: Long = 0,
     val completed: Boolean = false,
-    val workspaceName: String? = null
+    val workspaceName: String? = null,
+    val scheduledGeneration: Boolean? = null
 ) {
     fun restoredState(): GenerateTaskState {
         val saved = taskState ?: GenerateTaskState(

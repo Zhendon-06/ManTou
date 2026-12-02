@@ -1,5 +1,6 @@
 package com.hfad.mantou.utils.project
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.hfad.mantou.data.ChatMessage
 import com.hfad.mantou.data.api.ChatCallConfig
@@ -21,6 +22,56 @@ import java.io.File
 import java.nio.file.Files
 
 class StreamingWebProjectPlannerTest {
+
+    @Test
+    fun stagedPlanRetriesOnlyTheAffectedSectionAndMergesValidatedResults() = runBlocking {
+        val plan = JsonParser.parseString(structuredPlanJson()).asJsonObject
+        val spec = plan.getAsJsonObject("appSpec")
+        val files = plan.getAsJsonArray("files")
+        val owners = JsonObject()
+        for (file in files.map { it.asJsonObject }) {
+            owners.add(file["path"].asString, file.remove("ownsCriteria"))
+        }
+        plan.remove("appSpec")
+        fun fields(vararg names: String) = JsonObject().apply {
+            names.forEach { add(it, spec[it]) }
+        }
+        val attempts = mutableListOf<Pair<String, Int>>()
+        val planner = StreamingWebProjectPlanner(
+            config = testConfig(),
+            streamChatCompletion = { _, request ->
+                val operation = request.diagnosticContext!!.operation!!.substringAfterLast('.')
+                val count = attempts.count { it.first == operation }
+                attempts += operation to request.maxTokens
+                val output = when (operation) {
+                    "structure" -> plan
+                    "interface" -> fields("summary")
+                    "layout" -> fields("summary", "primaryGoal", "selectors", "screens", "components", "design")
+                    "behavior" -> fields("interactions", "state")
+                    "acceptance" -> fields("userFlows", "acceptanceContract").apply { add("fileCriteria", owners) }
+                    else -> error("Unexpected section: $operation")
+                }
+                if ((operation == "structure" && count == 0) || operation == "interface") {
+                    flowOf(
+                        StreamingApiService.StreamEvent.Content("{"),
+                        StreamingApiService.StreamEvent.Error("truncated", finishReason = "length")
+                    )
+                } else {
+                    flowOf(StreamingApiService.StreamEvent.Content(output.toString()), StreamingApiService.StreamEvent.Done)
+                }
+            }
+        )
+
+        val result = planner.planInStages("做一个测试应用", "staged")
+
+        assertEquals(
+            listOf("structure", "structure", "interface", "layout", "behavior", "acceptance"),
+            attempts.map { it.first }
+        )
+        assertEquals(listOf(8_000, 16_000), attempts.take(2).map { it.second })
+        assertEquals(3, result.requireAppSpec().acceptanceContract.criteria.size)
+        assertEquals(4, result.manifest.files.size)
+    }
 
     @Test
     fun repeatedTruncationStopsAfterOneBudgetRetry() = runBlocking {

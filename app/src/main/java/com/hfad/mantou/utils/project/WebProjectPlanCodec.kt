@@ -18,11 +18,7 @@ object WebProjectPlanCodec {
         modelOutput: String,
         requireAppSpec: Boolean = false
     ): WebProjectPlanningResult {
-        val json = extractJson(modelOutput)
-        val root = runCatching { JsonParser.parseString(json).asJsonObject }
-            .getOrElse { error ->
-                throw WebAppProjectException("模型返回的项目计划不是合法 JSON", error)
-            }
+        val root = readJsonObject(modelOutput)
         val schemaVersion = root.requiredInt("schemaVersion", "项目计划")
         if (schemaVersion != WebAppProjectManifest.CURRENT_SCHEMA_VERSION) {
             throw WebAppProjectException("项目计划 schemaVersion 必须为 1")
@@ -342,6 +338,12 @@ object WebProjectPlanCodec {
             ?.trim()
         return fenced ?: trimmed
     }
+
+    internal fun readJsonObject(output: String): JsonObject =
+        runCatching { JsonParser.parseString(extractJson(output)).asJsonObject }
+            .getOrElse { error ->
+                throw WebAppProjectException("模型返回的项目计划不是合法 JSON", error)
+            }
 
     private fun JsonElement.requiredObject(context: String): JsonObject {
         if (!isJsonObject) throw WebAppProjectException("$context 必须是对象")

@@ -60,18 +60,22 @@ class StreamingApiServiceTest {
 
     @Test
     fun lengthTerminationReportsTruncationInsteadOfSuccess() = runBlocking {
+        val metrics = AtomicReference<StreamRequestMetrics>()
         val events = collectOpenAiSse(
             """
             data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}
 
+            data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":4096,"total_tokens":4196,"prompt_tokens_details":{"cached_tokens":60,"cache_write_tokens":25},"completion_tokens_details":{"reasoning_tokens":1024}}}
+
             data: [DONE]
 
             """.trimIndent(),
-            testRequest("test-model")
+            testRequest("test-model").copy(maxTokens = 4096, streamMetricsListener = metrics::set)
         )
         assertEquals("partial", events.filterIsInstance<StreamingApiService.StreamEvent.Content>().single().text)
         assertTrue(events.filterIsInstance<StreamingApiService.StreamEvent.Error>().single().message.contains("响应已截断"))
         assertFalse(events.any { it is StreamingApiService.StreamEvent.Done })
+        assertEquals(StreamRequestMetrics(4096, "length", 100, 4096, 4196, 1024, 60, 25), metrics.get())
     }
 
     @Test

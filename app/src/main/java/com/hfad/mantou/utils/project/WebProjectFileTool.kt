@@ -1,6 +1,8 @@
 package com.hfad.mantou.utils.project
 
 import com.google.gson.GsonBuilder
+import com.hfad.mantou.utils.AppGenerator
+import com.hfad.mantou.utils.LocalDiffFileTool
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
@@ -148,6 +150,20 @@ class WebProjectFileTool(
         createOnly: Boolean = false
     ): WebProjectWriteResult = writeBytes(path, content.toByteArray(Charsets.UTF_8), expectedSha256, createOnly)
 
+    private fun patch(path: String, expectedSha256: String, diff: String): WebProjectWriteResult =
+        synchronized(FILE_TOOL_LOCK) {
+            requireMutableWorkspace()
+            val before = read(path)
+            val patched = LocalDiffFileTool(workspaceRoot, maxTargetBytes = policy.maxFileBytes)
+                .preview(before.path, expectedSha256, diff)
+            if (path.substringAfterLast('.').lowercase(Locale.US) in setOf("html", "htm") &&
+                AppGenerator.extractWebAppIdentity(before.content) != null
+            ) {
+                AppGenerator.validatePatchedWebApp(before.content, patched)
+            }
+            write(path, patched, expectedSha256)
+        }
+
     internal fun writeLinuxOutput(path: String, content: ByteArray): WebProjectWriteResult =
         writeBytes(path, content, allowBinary = true)
 
@@ -269,16 +285,20 @@ class WebProjectFileTool(
                     )
                 }
 
-                TOOL_WRITE_FILE -> {
+                TOOL_WRITE_FILE, WorkspaceFileActionProtocol.PATCH_FILE -> {
                     val path = arguments.requireArgument(ARG_PATH, toolName)
                     val content = arguments[ARG_CONTENT]
                         ?: throw WebAppProjectException("$toolName requires argument: $ARG_CONTENT")
-                    val result = write(
-                        path = path,
-                        content = content,
-                        expectedSha256 = arguments.expectedSha256(),
-                        createOnly = arguments[ARG_CREATE_ONLY]?.toBooleanStrictOrNull() ?: false
-                    )
+                    val result = if (toolName == WorkspaceFileActionProtocol.PATCH_FILE) {
+                        patch(path, arguments.requireArgument(ARG_EXPECTED_SHA256, toolName), content)
+                    } else {
+                        write(
+                            path = path,
+                            content = content,
+                            expectedSha256 = arguments.expectedSha256(),
+                            createOnly = arguments[ARG_CREATE_ONLY]?.toBooleanStrictOrNull() ?: false
+                        )
+                    }
                     WebProjectToolExecutionResult(
                         success = true,
                         output = TOOL_GSON.toJson(result),

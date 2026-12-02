@@ -57,7 +57,7 @@ internal object LinuxWorkspaceSettings {
         "linux_workspace", Context.MODE_PRIVATE
     )
 
-    fun enabled(context: Context): Boolean = preferences(context).getBoolean("enabled", false)
+    fun enabled(context: Context): Boolean = preferences(context).getBoolean("enabled", true)
 
     fun setEnabled(context: Context, enabled: Boolean) {
         preferences(context).edit().putBoolean("enabled", enabled).apply()

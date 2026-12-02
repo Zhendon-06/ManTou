@@ -13,7 +13,8 @@ data class GenerateTaskState(
     val harnessEvents: List<HarnessEvent> = emptyList(),
     val diagnostics: List<String> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
-    val projectContentRoot: String? = null
+    val projectContentRoot: String? = null,
+    val executionTurnId: Long? = null
 ) {
     val isRunning: Boolean
         get() = phase != Phase.COMPLETED && phase != Phase.ERROR && phase != Phase.PAUSED

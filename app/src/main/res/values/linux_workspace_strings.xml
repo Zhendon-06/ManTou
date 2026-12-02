@@ -1,6 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="linux_workspace_title">Linux 工作区</string>
-    <string name="linux_workspace_summary">允许 Agent 在离线隔离环境中运行工作区脚本</string>
+    <string name="linux_workspace_title">Linux 脚本执行</string>
+    <string name="linux_workspace_summary">允许 Agent 在持久的 Linux 工作区运行 Python 和 Shell</string>
     <string name="linux_workspace_unavailable">此安装包未包含 Linux 运行环境</string>
+    <string name="linux_file_opening">正在从 Linux 读取文件…</string>
+    <string name="linux_file_invalid">文件路径无效</string>
+    <string name="linux_file_read_error">无法读取文件</string>
+    <string name="linux_file_not_text">此文件不是 UTF-8 文本，可以导出后打开。</string>
+    <string name="linux_file_not_previewable">此文件类型暂不支持预览，可以导出后打开。</string>
+    <string name="linux_file_image_error">无法预览这张图片</string>
+    <string name="linux_file_pdf_error">无法预览这份 PDF，可以导出后打开。</string>
+    <string name="linux_file_previous_page">上一页</string>
+    <string name="linux_file_next_page">下一页</string>
+    <string name="linux_file_pdf_page">第 %1$d 页，共 %2$d 页</string>
+    <string name="linux_file_retry">重试</string>
+    <string name="linux_file_save">保存</string>
+    <string name="linux_file_saving">正在保存…</string>
+    <string name="linux_file_saved">已保存</string>
+    <string name="linux_file_save_error">保存失败：%1$s</string>
+    <string name="linux_file_export">导出文件</string>
+    <string name="linux_file_exported">文件已导出</string>
+    <string name="linux_file_export_error">导出失败：%1$s</string>
+    <string name="linux_file_back">返回工作区</string>
 </resources>

@@ -25,7 +25,8 @@ data class HarnessRunRequest(
     val fileTasks: List<HarnessFileTask> = emptyList(),
     val metadata: Map<String, String> = emptyMap(),
     val shallowAcceptance: Boolean = false,
-    val referenceContext: String = ""
+    val referenceContext: String = "",
+    val completedFileTasks: Set<String> = emptySet()
 )
 
 data class HarnessPreparedPrompt(
@@ -82,7 +83,8 @@ data class HarnessModelRequest(
     val iteration: Int,
     val messages: List<HarnessMessage>,
     val diagnostics: List<String> = emptyList(),
-    val metadata: Map<String, String> = emptyMap()
+    val metadata: Map<String, String> = emptyMap(),
+    val reserveRecoveryTurn: (() -> Unit)? = null
 )
 
 data class HarnessModelTurn(
@@ -158,7 +160,8 @@ data class HarnessCheckResult(
     val diagnostics: List<String> = emptyList(),
     val artifactPath: String? = null,
     val durationMs: Long = 0L,
-    val testCounts: HarnessTestCounts? = null
+    val testCounts: HarnessTestCounts? = null,
+    val blockingFailure: Boolean = false
 )
 
 fun interface HarnessBuilder {

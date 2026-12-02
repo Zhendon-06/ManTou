@@ -1,4 +1,4 @@
-"""Run one task using a memory-only transport and a private guest directory."""
+"""Receive tasks over the memory-only transport and execute them in the guest."""
 
 import base64
 import json
@@ -11,6 +11,7 @@ import time
 import traceback
 from pathlib import Path
 from types import ModuleType
+import workspace_disk
 
 MAX_OUTPUT = 8 * 1024 * 1024
 MAX_LOG = 8192
@@ -26,11 +27,11 @@ def restrict_child():
     os.setuid(65534)
 
 
-def child_main(language, log):
+def child_main(language, log, cwd):
     os.setsid()
-    os.chdir(WORKSPACE)
+    os.chdir(cwd)
     os.environ.clear()
-    os.environ.update(PATH="/usr/bin:/bin", HOME=str(WORKSPACE), LANG="C.UTF-8")
+    os.environ.update(PATH="/usr/bin:/bin", HOME=str(cwd), LANG="C.UTF-8")
     with open("/dev/null", "rb") as devnull:
         os.dup2(devnull.fileno(), 0)
     os.dup2(log.fileno(), 1)
@@ -42,18 +43,18 @@ def child_main(language, log):
 
     # Fork the initialized interpreter instead of loading Python again in the emulator.
     sys.argv = ["/task"]
-    sys.path.insert(0, str(WORKSPACE))
+    sys.path.insert(0, str(cwd))
     main = ModuleType("__main__")
     main.__file__ = "/task"
     sys.modules["__main__"] = main
     exec(compile(Path("/task").read_bytes(), "/task", "exec"), vars(main))
 
 
-def execute(language, log):
+def execute(language, log, cwd):
     pid = os.fork()
     if pid == 0:
         try:
-            child_main(language, log)
+            child_main(language, log, cwd)
             code = 0
         except SystemExit as error:
             code = error.code if isinstance(error.code, int) else int(error.code is not None)
@@ -94,9 +95,13 @@ def run(job):
         os.chown(parent, 65534, 65534)
         for name in files:
             os.chown(Path(parent) / name, 65534, 65534)
+    return run_script(job, WORKSPACE, take_output=True)
+
+
+def run_script(job, cwd, take_output=False):
     Path("/task").write_text(job["script"], encoding="utf-8")
     with open("/run.log", "w+b") as log:
-        exit_code = execute(job["language"], log)
+        exit_code = execute(job["language"], log, cwd)
         log.seek(0)
         message = log.read(MAX_LOG + 1)
     clipped = len(message) > MAX_LOG
@@ -104,14 +109,14 @@ def run(job):
         "exitCode": exit_code,
         "log": message[:MAX_LOG].decode("utf-8", errors="replace")
         + ("\n[日志已截断]" if clipped else ""),
-        "output": collect_output(job["output"]) if exit_code == 0 and job["output"] else None,
+        "output": collect_output(cwd, job["output"]) if take_output and exit_code == 0 and job.get("output") else None,
     }
 
 
-def collect_output(path):
-    # Traverse under the guest workspace without following links created by the script.
+def collect_output(root, path):
+    # Traverse under the guest task directory without following links created by the script.
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
-    descriptor = os.open(WORKSPACE, flags | os.O_DIRECTORY)
+    descriptor = os.open(root, flags | os.O_DIRECTORY)
     try:
         parts = path.split("/")
         for component in parts[:-1]:
@@ -130,21 +135,28 @@ def collect_output(path):
         os.close(descriptor)
 
 
-try:
-    for module in ("csv", "sqlite3"):
-        __import__(module)
-    # The build snapshots Linux while this runner is waiting for a host request.
-    with open("/dev/ttyS0", "r+b", buffering=0) as control:
-        control.write(b"\nMANTOU_GUEST_READY\n")
-        if control.readline() != b"run\n":
-            raise ValueError("无效的 Linux 启动信号")
-        control.write(b"\nMANTOU_JOB_STARTED\n")
-    job = json.loads((TRANSFER / "job.json").read_bytes())
-    time.clock_settime(time.CLOCK_REALTIME, job["now"])
-    with open("/dev/urandom", "wb", buffering=0) as random_device:
-        random_device.write(base64.b64decode(job["entropy"], validate=True))
-    response = run(job)
-except Exception as error:
-    response = {"exitCode": 1, "log": str(error)[:MAX_LOG], "output": None}
+def run_next_task():
+    try:
+        request = TRANSFER / "job.json"
+        data = request.read_bytes()
+        request.unlink()
+        job = json.loads(data)
+        time.clock_settime(time.CLOCK_REALTIME, job["now"])
+        with open("/dev/urandom", "wb", buffering=0) as random_device:
+            random_device.write(base64.b64decode(job["entropy"], validate=True))
+        response = workspace_disk.execute(job, run_script) if "action" in job else run(job)
+    except Exception as error:
+        response = {"exitCode": 1, "log": str(error)[:MAX_LOG], "output": None}
 
-(TRANSFER / "result.json").write_text(json.dumps(response, ensure_ascii=False), encoding="utf-8")
+    (TRANSFER / "result.json").write_text(json.dumps(response, ensure_ascii=False), encoding="utf-8")
+
+
+for module in ("csv", "sqlite3"):
+    __import__(module)
+# The build snapshots Linux while this runner is waiting for a host request.
+with open("/dev/ttyS0", "r+b", buffering=0) as control:
+    control.write(b"\nMANTOU_GUEST_READY\n")
+    while control.readline() == b"run\n":
+        run_next_task()
+        control.write(b"\nMANTOU_JOB_DONE\n")
+    raise ValueError("无效的 Linux 任务信号")

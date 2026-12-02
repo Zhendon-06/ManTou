@@ -1,10 +1,14 @@
 package com.hfad.mantou.utils.harness
 
 import com.hfad.mantou.data.GenerateTaskState
+import com.hfad.mantou.data.api.ChatCallConfig
+import com.hfad.mantou.data.api.StreamingApiService.StreamEvent
+import com.hfad.mantou.data.database.ProviderEntity
 import com.hfad.mantou.data.logging.HarnessTraceEvent
 import com.hfad.mantou.data.logging.HarnessTraceLogger
 import com.hfad.mantou.data.logging.HarnessTraceStatus
 import com.hfad.mantou.utils.project.WebAppAcceptanceContract
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -52,6 +56,34 @@ class AppHarnessOrchestratorTest {
         assertTrue(shallowIndex in 0 until suiteIndex)
         assertEquals(GenerateTaskState.Outcome.WARNING, events.last().outcome)
         assertTrue(events.last().message.contains("通过 180 个测试用例（共 200 个）"))
+    }
+
+    @Test
+    fun shallowAcceptanceRepairsBlockingFailureBeforeDelivery() = runBlocking {
+        val purposes = mutableListOf<HarnessModelPurpose>()
+        var finalChecks = 0
+        val orchestrator = AppHarnessOrchestrator(
+            modelRepair = HarnessModelRepair {
+                purposes += it.purpose
+                HarnessModelTurn(content = "ready")
+            },
+            fileTool = HarnessFileTool { error("Unexpected file call") },
+            builder = HarnessBuilder { HarnessCheckResult(true, "build ok") },
+            inspector = HarnessInspector { error("Basic scenarios already inspect the page") },
+            testRunner = HarnessTestRunner {
+                if (it.kind == HarnessCheckKind.TEST_SUITE && ++finalChecks == 1) {
+                    HarnessCheckResult(false, "plain-text failure", blockingFailure = true)
+                } else {
+                    HarnessCheckResult(true, "ok")
+                }
+            }
+        )
+
+        val result = orchestrator.run(newRequest().copy(shallowAcceptance = true))
+
+        assertTrue(result is HarnessRunResult.Delivered)
+        assertEquals(2, finalChecks)
+        assertEquals(listOf(HarnessModelPurpose.INITIAL, HarnessModelPurpose.REPAIR), purposes)
     }
 
     @Test
@@ -1020,6 +1052,79 @@ class AppHarnessOrchestratorTest {
         assertTrue((result as HarnessRunResult.Failed).reason.contains("2 次模型请求"))
         assertEquals(2, modelRequestCount)
         assertEquals(2, toolExecutionCount)
+    }
+
+    @Test
+    fun truncatedSecondFileIsSplitAndOnlyCompleteFilesAreWritten() = runBlocking {
+        val attempts = mutableListOf<Pair<String, String>>()
+        val writes = linkedMapOf<String, String>()
+        val model = StreamingHarnessModelRepair(
+            config = ChatCallConfig(
+                "https://example.test", "", "test", ProviderEntity.API_FORMAT_OPENAI
+            ),
+            streamChatCompletion = { _, request ->
+                val context = checkNotNull(request.diagnosticContext)
+                val operation = checkNotNull(context.operation)
+                val target = checkNotNull(context.targetPath)
+                attempts += target to operation
+                if (target == "app.js" && operation == "harness.initial") {
+                    flowOf(
+                        StreamEvent.Content("<mantou-write path=\"app.js\">REJECTED_PARTIAL"),
+                        StreamEvent.Error("truncated", finishReason = "length")
+                    )
+                } else {
+                    val body = when (operation) {
+                        "harness.file_outline" -> """{"parts":["initialization","behavior","startup"]}"""
+                        "harness.file_part.1" -> "const state = {};"
+                        "harness.file_part.2" -> "function start() {}"
+                        "harness.file_part.3" -> "start();"
+                        else -> "<html><body>ready</body></html>"
+                    }
+                    flowOf(
+                        StreamEvent.Content("<mantou-write path=\"$target\">$body</mantou-write>"),
+                        StreamEvent.Done
+                    )
+                }
+            }
+        )
+        val orchestrator = AppHarnessOrchestrator(
+            modelRepair = model,
+            fileTool = HarnessFileTool { request ->
+                val path = request.call.arguments.getValue("path")
+                if (request.call.name == "write_file") {
+                    check(path !in writes)
+                    writes[path] = request.call.arguments.getValue("content")
+                    HarnessToolResult(request.call.id, true, "written", changedFiles = listOf(path))
+                } else {
+                    HarnessToolResult(request.call.id, true, writes.getValue(path))
+                }
+            },
+            builder = HarnessBuilder { HarnessCheckResult(true, "build ok") },
+            inspector = HarnessInspector { HarnessCheckResult(true, "runtime ok") },
+            testRunner = HarnessTestRunner { HarnessCheckResult(true, "tests ok") }
+        )
+
+        val result = orchestrator.run(newRequest().copy(
+            fileTasks = listOf(HarnessFileTask("index.html"), HarnessFileTask("app.js", dependsOn = listOf("index.html")))
+        ))
+
+        assertTrue(result is HarnessRunResult.Delivered)
+        assertEquals(listOf("index.html", "app.js"), writes.keys.toList())
+        assertEquals("const state = {};\nfunction start() {}\nstart();", writes["app.js"])
+        assertEquals(
+            listOf("harness.initial", "harness.initial", "harness.file_outline", "harness.file_part.1", "harness.file_part.2", "harness.file_part.3"),
+            attempts.map { it.second }
+        )
+        assertEquals(listOf("index.html"), attempts.filter { it.first != "app.js" }.map { it.first })
+
+        attempts.clear()
+        writes.remove("app.js")
+        val resumed = orchestrator.run(newRequest().copy(
+            fileTasks = listOf(HarnessFileTask("index.html"), HarnessFileTask("app.js", dependsOn = listOf("index.html"))),
+            completedFileTasks = setOf("index.html")
+        ))
+        assertTrue(resumed is HarnessRunResult.Delivered)
+        assertTrue(attempts.isNotEmpty() && attempts.all { it.first == "app.js" })
     }
 
     @Test

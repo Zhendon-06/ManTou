@@ -51,10 +51,7 @@ class LocalDiffFileTool(
             throw DiffException("Target changed after it was read; expected $normalizedExpectedHash but found ${before.sha256}")
         }
 
-        val parsedPatch = UnifiedDiffParser(
-            maxDiffBytes = maxDiffBytes,
-            maxHunks = maxHunks
-        ).parse(unifiedDiff, resolvedTarget.relativePath)
+        val parsedPatch = parseDiff(unifiedDiff, resolvedTarget.relativePath)
         val patched = applyPatch(before.content, parsedPatch)
         val outputBytes = patched.content.toByteArray(Charsets.UTF_8)
         if (outputBytes.size.toLong() > maxTargetBytes) {
@@ -101,6 +98,18 @@ class LocalDiffFileTool(
         validateRelativePath(relativePath, "Target path")
         return apply(File(relativePath), expectedSha256, unifiedDiff, validatePatchedContent)
     }
+
+    internal fun preview(relativePath: String, expectedSha256: String, unifiedDiff: String): String =
+        synchronized(FILE_LOCK) {
+            val before = readSnapshot(relativePath)
+            if (before.sha256 != normalizeSha256(expectedSha256)) {
+                throw DiffException("Target changed after it was read")
+            }
+            applyPatch(before.content, parseDiff(unifiedDiff, relativePath)).content
+        }
+
+    private fun parseDiff(diff: String, relativePath: String): ParsedPatch =
+        UnifiedDiffParser(maxDiffBytes = maxDiffBytes, maxHunks = maxHunks).parse(diff, relativePath)
 
     private fun resolveTarget(target: File): ResolvedTarget {
         rejectTraversalSegments(target.path, "Target path")

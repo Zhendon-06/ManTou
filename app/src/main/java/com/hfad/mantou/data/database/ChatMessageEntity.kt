@@ -1,6 +1,7 @@
 package com.hfad.mantou.data.database
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -34,7 +35,10 @@ data class ChatMessageEntity(
     
     val timestamp: Long,
     
-    val appHtmlPath: String? = null
+    val appHtmlPath: String? = null,
+
+    @ColumnInfo(defaultValue = "NULL")
+    val executionDetailsJson: String? = null
 )
 
 

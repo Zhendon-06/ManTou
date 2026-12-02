@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
+import { WorkspaceDisk } from "../../app/src/main/assets/linux-runtime/workspace-disk.mjs";
 
 const [bootDir, assetDir, emulatorModule] = process.argv.slice(2);
 const { V86 } = await import(pathToFileURL(resolve(emulatorModule)));
@@ -14,6 +15,7 @@ const machine = new V86({
     initrd: { buffer: bytes(bootDir, "initramfs.bin") },
     cmdline: "console=ttyS0 tsc=reliable random.trust_cpu=on",
     memory_size: 192 * 1024 * 1024,
+    hda: new WorkspaceDisk(),
     filesystem: {},
     autostart: false
 });

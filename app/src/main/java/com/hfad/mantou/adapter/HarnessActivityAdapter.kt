@@ -155,8 +155,7 @@ internal class HarnessActivityRenderer(
             val diagnosticsExpanded = when {
                 key in collapsedEventKeys -> false
                 key in expandedEventKeys -> true
-                event.outcome == GenerateTaskState.Outcome.FAILED -> true
-                else -> false
+                else -> true
             }
             val stateColor = when (event.outcome) {
                 GenerateTaskState.Outcome.FAILED -> ContextCompat.getColor(context, R.color.mt_error)

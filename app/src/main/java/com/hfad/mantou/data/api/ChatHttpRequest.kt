@@ -35,7 +35,10 @@ internal object ChatHttpRequest {
             if (config.apiKey.isNotEmpty()) builder.header("x-api-key", config.apiKey)
             val endpoint = url.toHttpUrl()
             val cacheSystemPrompt = request.cacheSystemPrompt && endpoint.isHttps && endpoint.host == "api.anthropic.com"
-            return builder.post(buildAnthropicBody(modelRequest, cacheSystemPrompt).toString().toRequestBody(jsonMediaType)).build()
+            return builder.postChatBody(
+                ChatBody(buildAnthropicBody(modelRequest, cacheSystemPrompt), isOpenAi = false,
+                    allowLowerOutputLimit = request.allowLowerOutputLimit)
+            ).build()
         }
         if (config.apiKey.isNotEmpty()) builder.header("Authorization", "Bearer ${config.apiKey}")
 
@@ -43,14 +46,20 @@ internal object ChatHttpRequest {
         if (url.toHttpUrl().host == "api.openai.com") {
             json.add("max_completion_tokens", json.remove("max_tokens"))
         }
-        return builder.postOpenAiBody(json).build()
+        return builder.postChatBody(
+            ChatBody(json, isOpenAi = true, allowLowerOutputLimit = request.allowLowerOutputLimit)
+        ).build()
     }
 
-    internal fun Request.Builder.postOpenAiBody(json: JsonObject): Request.Builder =
-        tag(OpenAiChatBody::class.java, OpenAiChatBody(json))
-            .post(json.toString().toRequestBody(jsonMediaType))
+    internal fun Request.Builder.postChatBody(body: ChatBody): Request.Builder =
+        tag(ChatBody::class.java, body)
+            .post(body.json.toString().toRequestBody(jsonMediaType))
 
-    internal data class OpenAiChatBody(val json: JsonObject)
+    internal data class ChatBody(
+        val json: JsonObject,
+        val isOpenAi: Boolean,
+        val allowLowerOutputLimit: Boolean
+    )
 
     private fun buildAnthropicBody(request: ChatRequest, cacheSystemPrompt: Boolean): JsonObject {
         val root = JsonObject()

@@ -71,6 +71,28 @@
             android:visibility="gone"
             tools:visibility="gone" />
 
+        <LinearLayout
+            android:id="@+id/executionPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_harness_activity_details"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <include
+                android:id="@+id/executionTasks"
+                layout="@layout/item_chat_execution_section" />
+
+            <include
+                android:id="@+id/executionThinking"
+                layout="@layout/item_chat_execution_section" />
+
+            <include
+                android:id="@+id/executionTools"
+                layout="@layout/item_chat_execution_section" />
+        </LinearLayout>
+
         <com.hfad.mantou.view.markdown.MarkdownTextView
             android:id="@+id/tvMessage"
             android:layout_width="match_parent"

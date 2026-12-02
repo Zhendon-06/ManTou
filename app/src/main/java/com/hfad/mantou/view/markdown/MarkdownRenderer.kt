@@ -15,6 +15,8 @@ import android.text.style.TypefaceSpan
 import android.widget.TextView
 import android.widget.Toast
 import com.hfad.mantou.R
+import com.hfad.mantou.utils.linux.LinuxWorkspaceAttachment
+import com.hfad.mantou.view.LinuxWorkspaceFileActivity
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
 import io.noties.markwon.MarkwonConfiguration
@@ -132,12 +134,18 @@ private class ChatMarkdownPlugin(context: Context) : AbstractMarkwonPlugin() {
         val linkFactory = LinkSpanFactory()
         builder.setFactory(Link::class.java) { configuration, props ->
             val destination = CoreProps.LINK_DESTINATION.require(props)
-            if (webUri(destination) != null) linkFactory.getSpans(configuration, props) else null
+            if (webUri(destination) != null || LinuxWorkspaceAttachment.pathFromLink(destination) != null) {
+                linkFactory.getSpans(configuration, props)
+            } else null
         }
     }
 
     override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
         builder.linkResolver { view, link ->
+            LinuxWorkspaceAttachment.pathFromLink(link)?.let { path ->
+                view.context.startActivity(LinuxWorkspaceFileActivity.intentFor(view.context, path))
+                return@linkResolver
+            }
             val uri = webUri(link) ?: return@linkResolver
             val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
             try {

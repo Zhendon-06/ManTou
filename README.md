@@ -16,7 +16,7 @@ ManTou 是一款 Android 智能体应用。用自己的模型服务进行多轮�
 | 模型切换 | 支持 OpenAI Chat Completions 和 Anthropic Messages 兼容接口，聊天页可直接切换已配置模型 |
 | 网页应用生成 | 根据需求规划、生成和修改多文件网页应用，在应用内检查、预览和发布 |
 | 联网搜索 | 聊天和写代码时可查网页资料，也可以查找可复用图片并保存到工作区或项目 |
-| Linux 工作区 | 可选的离线 Linux 执行环境，允许 Agent 用 Python 或 Shell 处理选定的工作区文件 |
+| Linux 工作区 | 在本地 ext4 磁盘保存工作区文件、应用草稿和发布版本，支持离线 Python 和 Shell |
 | 工作区与桌面 | 从聊天中指定工作目录，管理项目文件、记忆和资源，在虚拟桌面打开已发布的应用 |
 | 任务进度 | 生成任务显示当前步骤。支持相应系统功能的设备还可通过通知查看进度 |
 | 外观与上下文 | 液态玻璃输入框，支持默认或自定义壁纸。聊天底部的上下文圆环可查看 Token 用量、调整阈值和选择验收策略 |
@@ -40,17 +40,19 @@ Base URL 可填服务根地址、`/v1` 或完整的聊天端点。OpenAI 兼容�
 
 ## Linux 工作区
 
-在带有运行环境的安装包里，打开「设置 → Linux 工作区」，选择一个工作区并导入 CSV 或 TSV。可以直接问「用 Python 把工作区里的 CSV 按学号去重，保存为 clean.csv」，也可以要求用处理结果生成小应用。长按普通工作区的输出文件，选择「导出文件」保存到你选的位置。
+带有 Linux 运行环境的安装包默认使用 Linux 工作区。首次打开会准备内置的 `agent`、`memory`、`ManTou_Tool`、`generated_apps` 和 `workspaces`，并放入原有的默认提示词、记忆模板和工具文档。聊天和长期记忆页面使用 Linux 上的同一份配置。已有 Linux 磁盘首次打开时只会补齐缺少的内置文件。
 
-每次调用从干净的 Alpine Linux 启动快照创建一台离线虚拟机。只有脚本明确声明的输入会被复制进去，脚本以普通用户运行。单次输入总计最多 8 MiB，脚本执行上限为 45 秒，Android 另有 90 秒总时限。成功后可保存一个指定的输出文件，其余来宾文件随执行结束清除。输出留在 ManTou 的私有工作区，或写入项目计划已声明的文件并随 WebApp 发布和导出。退出码和截断后的脚本日志供当前模型判断是否需要重试。
+工作区页面显示持久 ext4 磁盘中的目录。导入的文件、脚本产物和小应用的草稿及发布版本都保存在这块磁盘上。长按文件可导出副本到系统文件选择器指定的位置。旧版 Android 工作区无需迁移。
 
-开发构建使用 `./gradlew assembleDebug -PwithLinuxRuntime=true`，Windows 可用 `gradlew.bat`。首次准备需要 Python 3、Node.js 24 和网络，构建脚本会校验上游资产的 SHA-256，并生成干净的启动快照。运行脚本时无需联网。来宾内置 Python 标准库、SQLite 和 BusyBox Shell。
+ManTou 启动时从 Alpine Linux 快照恢复工作区虚拟机。虚拟机在应用进程内持续等待文件操作，并按任务挂载持久磁盘。Python 和 Shell 脚本在独立启动的虚拟机内运行，成功后提交更改。生成小应用时，项目脚本从磁盘读取声明的输入，在 Linux 临时目录执行，成功后把声明的产物保存到项目。脚本执行上限为 45 秒。设置中的「Linux 脚本执行」开关只控制 Agent 是否可以运行脚本。
+
+项目已启用 `withLinuxRuntime=true`，可从 Android Studio 直接 Run，也可使用 `./gradlew assembleDebug`，Windows 可用 `gradlew.bat`。首次准备需要 Python 3、Node.js 24 和网络，构建脚本会校验上游资产的 SHA-256。来宾内置 Python 标准库、SQLite 和 BusyBox Shell，运行脚本时无需联网。
 
 Linux 来宾使用 [Alpine Linux 软件包](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.23-stable) 和 [v86](https://github.com/copy/v86/tree/315b2b0)。构建脚本把使用的 v86 许可证副本放入 APK 资产。
 
 ## 网页应用如何运行
 
-生成任务会制定项目计划，再分步读取、写入和验收文件。工作区分别保存草稿和发布版本，项目可导出为 ZIP。应用通过项目专属的 `.mantou/app-state.json` 保存运行状态。
+生成任务会制定项目计划，再分步读取、写入和验收文件。工作区分别保存草稿和发布版本，项目可导出为 ZIP。Android 的验收工具和 WebView 按需使用项目缓存。小应用运行时的存储接口、照片和录音使用各应用专属的 Android 私有数据。
 
 网页应用通过 `window.MantouApp` 调用 Android 能力，包括剪贴板、相机、录音、语音播报、通知、闹钟、日历和存储。具体能力取决于系统版本、应用权限和设备支持。生成阶段的检查在独立 WebView 中运行，工具调用使用模拟结果。
 

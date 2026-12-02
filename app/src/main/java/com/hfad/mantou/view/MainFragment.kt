@@ -90,6 +90,10 @@ import com.hfad.mantou.utils.AutoContrastColor
 import com.hfad.mantou.utils.ContextTokenCounter
 import com.hfad.mantou.utils.DesktopAppScanner
 import com.hfad.mantou.utils.WorkspaceNode
+import com.hfad.mantou.utils.linux.AndroidLinuxWorkspace
+import com.hfad.mantou.utils.linux.LinuxProjectProjection
+import com.hfad.mantou.utils.linux.LinuxWorkspaceDisk
+import com.hfad.mantou.utils.linux.requireSuccess
 import com.hfad.mantou.utils.harness.HarnessValidationProfile
 import com.hfad.mantou.utils.project.ConversationWorkspace
 import com.hfad.mantou.utils.project.WorkspaceResourceDocuments
@@ -104,6 +108,7 @@ import com.hfad.mantou.view.glass.LiquidGlass
 import com.hfad.mantou.view.markdown.MarkdownTextView
 import com.hfad.mantou.viewmodel.ChatViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -203,8 +208,12 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             lifecycleScope.launch {
                 val exported = withContext(Dispatchers.IO) {
                     runCatching {
-                        val file = exportableWorkspaceFile(context, path) ?: error("文件已移走或删除")
-                        file.inputStream().use { input ->
+                        val source = if (LinuxWorkspaceDisk.isPath(path)) {
+                            LinuxWorkspaceDisk.read(context, path).inputStream()
+                        } else {
+                            (exportableWorkspaceFile(context, path) ?: error("文件已移走或删除")).inputStream()
+                        }
+                        source.use { input ->
                             checkNotNull(context.contentResolver.openOutputStream(uri, "w")).use { output ->
                                 input.copyTo(output)
                             }
@@ -629,6 +638,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private fun buildDisplayMessages(messages: List<ChatMessage>): List<ChatMessage> {
         val taskState = currentGenerateTaskState ?: return messages
         if (taskState.sessionId != viewModel.currentSessionId.value) return messages
+        if (taskState.executionTurnId != null && messages.any { it.executionDetails?.turnId == taskState.executionTurnId }) {
+            return messages
+        }
         if (taskState.harnessEvents.isEmpty()) return messages
 
         val placeholderId = -taskState.sessionId.coerceAtLeast(1L)
@@ -698,9 +710,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private fun warmUpContextPromptCache() {
         val appContext = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
-            val prompt = withContext(Dispatchers.IO) {
-                AgentWorkspace.buildSystemPrompt(appContext)
-            }
+            val prompt = readWorkspace { AgentWorkspace.buildSystemPrompt(appContext) } ?: return@launch
             cachedChatSystemPrompt = prompt
             updateCurrentContextTokens()
         }
@@ -783,24 +793,31 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
 
     private fun refreshDesktopApps() {
         if (!::desktopAppAdapter.isInitialized) return
-        val items = DesktopAppScanner.loadDesktopApps(requireContext())
-        desktopAppAdapter.submit(items)
-        if (_desktopBinding != null) {
-            desktopBinding.tvDesktopEmpty.visibility =
-                if (items.isEmpty()) View.VISIBLE else View.GONE
+        val context = requireContext()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val items = readWorkspace {
+                if (AndroidLinuxWorkspace.isAvailable(context)) DesktopAppScanner.loadLinuxApps(context)
+                else withContext(Dispatchers.IO) { DesktopAppScanner.loadDesktopApps(context) }
+            } ?: return@launch
+            desktopAppAdapter.submit(items)
+            if (_desktopBinding != null) {
+                desktopBinding.tvDesktopEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+            }
         }
     }
 
     private fun openWebAppWithAnimation(htmlPath: String, sourceView: View) {
         val file = File(htmlPath)
-        if (!file.exists()) {
+        val context = requireContext()
+        val path = LinuxProjectProjection.toDiskPath(context, file) ?: htmlPath
+        if (!LinuxWorkspaceDisk.isPath(path) && !file.exists()) {
             Toast.makeText(requireContext(), "文件不存在", Toast.LENGTH_SHORT).show()
             refreshDesktopApps()
             return
         }
 
-        val intent = Intent(requireContext(), VirtualAppActivity::class.java).apply {
-            putExtra(VirtualAppActivity.EXTRA_HTML_PATH, file.absolutePath)
+        val intent = Intent(context, VirtualAppActivity::class.java).apply {
+            putExtra(VirtualAppActivity.EXTRA_HTML_PATH, path)
         }
         val options = ActivityOptions.makeScaleUpAnimation(
             sourceView,
@@ -813,7 +830,6 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun setupWorkspacePage() {
-        AgentWorkspace.ensureWorkspace(requireContext())
         workspaceFileAdapter = WorkspaceFileAdapter(
             onFileClick = { node -> handleWorkspaceFileClick(node) },
             onFileLongClick = { node -> handleWorkspaceFileLongClick(node) }
@@ -832,7 +848,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         val picker = SheetWorkspacePickerBinding.inflate(layoutInflater)
         val dialog = ManTouSheet(context, picker.root, expandedHeightFraction = 0.82f)
         val running = viewModel.currentSessionId.value in runningSessionIds
-        var path = viewModel.selectedWorkspace.value ?: ConversationWorkspace.ROOT_PATH
+        var path = viewModel.selectedWorkspace.value ?: defaultWorkspacePath()
         val adapter = WorkspaceFileAdapter(
             onFileClick = ::handleWorkspaceFileClick,
             onFileLongClick = ::handleWorkspaceFileLongClick,
@@ -853,14 +869,21 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
         fun reloadTree() {
             viewLifecycleOwner.lifecycleScope.launch {
-                val nodes = withContext(Dispatchers.IO) { AgentWorkspace.loadWorkspaceTree(context) }
+                if (adapter.itemCount == 0 && LinuxWorkspaceDisk.isPath(path)) {
+                    picker.tvDirectoryPath.text = "正在准备 Linux 工作区…"
+                }
+                val nodes = readWorkspace { loadWorkspaceNodes(context) }
+                if (nodes == null) {
+                    picker.tvDirectoryPath.text = "无法打开工作区"
+                    return@launch
+                }
                 adapter.submitNodes(nodes)
                 focusDirectory()
             }
         }
         picker.btnUseDirectory.isEnabled = !running
         picker.btnUseDirectory.setOnClickListener {
-            if (runCatching { workspaces.directory(path) }.isSuccess) {
+            if (LinuxWorkspaceDisk.isPath(path) || runCatching { workspaces.directory(path) }.isSuccess) {
                 viewModel.selectWorkspace(path)
                 dialog.dismiss()
             } else {
@@ -916,12 +939,22 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             content = nameInput,
             secondary = Action("取消"),
             primary = Action("创建", dismissOnClick = false) { dialog ->
-                runCatching { workspaces.create(parentPath, nameInput.text.toString()) }
-                    .onSuccess { path ->
+                val name = nameInput.text.toString().trim()
+                viewLifecycleOwner.lifecycleScope.launch {
+                    runCatching {
+                        if (LinuxWorkspaceDisk.isPath(parentPath)) {
+                            require(name.isNotEmpty() && '/' !in name && name != ".") { "请输入文件夹名称" }
+                            val path = LinuxWorkspaceDisk.resolve(parentPath, name)
+                            LinuxWorkspaceDisk.request(context, "mkdir", path).requireSuccess()
+                            path
+                        } else {
+                            withContext(Dispatchers.IO) { workspaces.create(parentPath, name) }
+                        }
+                    }.onSuccess { path ->
                         onCreated(path)
                         dialog.dismiss()
-                    }
-                    .onFailure { dialog.showFieldError(it.message ?: "无法创建工作区") }
+                    }.onFailure { dialog.showFieldError(it.message ?: "无法创建工作区") }
+                }
             }
         ).show()
     }
@@ -937,8 +970,14 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                         val name = queryDisplayName(uri, context)
                         val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(resolver.getType(uri))
                         val fileName = if ('.' !in name && extension != null) "$name.$extension" else name
-                        workspaces.importResource(workspace, fileName) {
-                            resolver.openInputStream(uri) ?: error("无法读取“$fileName”")
+                        if (LinuxWorkspaceDisk.isPath(workspace)) {
+                            val path = LinuxWorkspaceDisk.resolve(workspace, "assets/workspace/$fileName")
+                            val bytes = checkNotNull(resolver.openInputStream(uri)).use(LinuxWorkspaceDisk::readBounded)
+                            LinuxWorkspaceDisk.put(context, path, bytes)
+                        } else {
+                            workspaces.importResource(workspace, fileName) {
+                                resolver.openInputStream(uri) ?: error("无法读取“$fileName”")
+                            }
                         }
                     }
                 }
@@ -962,7 +1001,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val folder = WorkspaceResourceDocuments(context.contentResolver, uri).readFolder()
-                    ConversationWorkspace(context.filesDir).importResourceFolder(workspace, folder)
+                    if (LinuxWorkspaceDisk.isPath(workspace)) {
+                        LinuxWorkspaceDisk.importFolder(context, workspace, folder)
+                    } else ConversationWorkspace(context.filesDir).importResourceFolder(workspace, folder)
                 }
             }
             val message = result.fold(
@@ -980,6 +1021,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun handleWorkspaceFileClick(node: WorkspaceNode) {
+        if (LinuxWorkspaceDisk.isPath(node.displayPath)) {
+            startActivity(LinuxWorkspaceFileActivity.intentFor(requireContext(), node.displayPath))
+            return
+        }
         val file = node.absolutePath?.let(::File) ?: return
         if (!file.exists()) {
             Toast.makeText(requireContext(), "文件不存在", Toast.LENGTH_SHORT).show()
@@ -1003,7 +1048,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
             WorkspaceFileOpenMode.TEXT -> openTextFileEditor(file)
             WorkspaceFileOpenMode.IMAGE -> showWorkspaceImage(file)
-            WorkspaceFileOpenMode.UNSUPPORTED -> showUnsupportedWorkspaceFile(file)
+            WorkspaceFileOpenMode.PDF, WorkspaceFileOpenMode.UNSUPPORTED -> showUnsupportedWorkspaceFile(file)
         }
     }
 
@@ -1051,6 +1096,13 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 Toast.makeText(requireContext(), "读取失败: ${it.message}", Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            showWorkspaceTextEditor(file.name, content) { text ->
+                withContext(Dispatchers.IO) { file.writeText(text) }
+            }
+        }
+    }
+
+    private fun showWorkspaceTextEditor(name: String, content: String, save: suspend (String) -> Unit) {
             val context = requireContext()
             val editor = context.dialogField(
                 hint = "文件内容",
@@ -1065,7 +1117,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
             ManTouDialog(
                 context,
-                title = file.name,
+                title = name,
                 content = editor,
                 wide = true,
                 secondary = Action("取消"),
@@ -1074,7 +1126,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                     val text = editor.text.toString()
                     button.isEnabled = false
                     viewLifecycleOwner.lifecycleScope.launch {
-                        val saveResult = withContext(Dispatchers.IO) { runCatching { file.writeText(text) } }
+                        val saveResult = runCatching { save(text) }
                         button.isEnabled = true
                         saveResult.onSuccess {
                             Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
@@ -1086,24 +1138,38 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                     }
                 }
             ).show()
-        }
     }
 
     private fun handleWorkspaceFileLongClick(node: WorkspaceNode): Boolean {
+        if (LinuxWorkspaceDisk.isPath(node.displayPath)) {
+            val context = requireContext()
+            showActionMenu(listOf(
+                Option("导出文件", icon = R.drawable.ic_file_outline) {
+                    launchWorkspaceExport(node.displayPath, node.name)
+                },
+                Option("改名", icon = R.drawable.ic_edit_outline) {
+                    showRenameWorkspaceFileDialog(node.name) { name ->
+                        val target = LinuxWorkspaceDisk.resolve(node.displayPath.substringBeforeLast('/'), name)
+                        LinuxWorkspaceDisk.request(context, "move", node.displayPath, mapOf(
+                            "destination" to LinuxWorkspaceDisk.relative(target)
+                        )).requireSuccess()
+                    }
+                },
+                Option("删除", icon = R.drawable.ic_delete_outline, destructive = true) {
+                    confirmDeleteWorkspaceFile(node.name) {
+                        LinuxWorkspaceDisk.request(context, "remove", node.displayPath).requireSuccess()
+                    }
+                }
+            ))
+            return true
+        }
         val resourceMarker = "/${ConversationWorkspace.IMPORTED_ASSET_PATH}/"
         val resourceWorkspace = node.displayPath.takeIf { resourceMarker in it }
             ?.substringBeforeLast(resourceMarker)
         if (resourceWorkspace == null && !WorkspaceFileOpenPolicy.isGeneratedAppPath(node.displayPath)) {
             val file = exportableWorkspaceFile(requireContext(), node.displayPath) ?: return false
-            val mime = android.webkit.MimeTypeMap.getSingleton()
-                .getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
             showActionMenu(listOf(Option("导出文件", icon = R.drawable.ic_file_outline) {
-                pendingWorkspaceExport = node.displayPath
-                workspaceExportPicker.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = mime
-                    putExtra(Intent.EXTRA_TITLE, file.name)
-                })
+                launchWorkspaceExport(node.displayPath, file.name)
             }))
             return true
         }
@@ -1133,6 +1199,11 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         return true
     }
 
+    private fun launchWorkspaceExport(path: String, name: String) {
+        pendingWorkspaceExport = path
+        workspaceExportPicker.launch(workspaceFileExportIntent(name))
+    }
+
     private fun exportableWorkspaceFile(context: Context, path: String): File? {
         val workspaces = ConversationWorkspace(context.filesDir)
         val root = workspaces.linuxDirectory(path.substringBeforeLast('/')) ?: return null
@@ -1140,14 +1211,24 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             .getOrNull()?.takeIf(File::isFile)
     }
 
-    private fun showRenameWorkspaceFileDialog(file: File) {
+    private fun showRenameWorkspaceFileDialog(file: File) = showRenameWorkspaceFileDialog(file.name) { name ->
+        withContext(Dispatchers.IO) {
+            val target = File(file.parentFile, name)
+            check(!target.exists()) { "已存在同名文件" }
+            check(file.renameTo(target)) { "改名失败" }
+        }
+    }
+
+    private fun showRenameWorkspaceFileDialog(fileName: String, rename: suspend (String) -> Unit) {
         val context = requireContext()
+        val nameWithoutExtension = File(fileName).nameWithoutExtension
+        val extension = File(fileName).extension
         val editor = context.dialogField(
             hint = "文件名",
-            value = file.name,
+            value = fileName,
             input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         ).apply {
-            setSelection(0, file.nameWithoutExtension.length.coerceAtMost(file.name.length))
+            setSelection(0, nameWithoutExtension.length)
         }
         ManTouDialog(
             context,
@@ -1155,24 +1236,21 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             content = editor,
             secondary = Action("取消"),
             primary = Action("保存", dismissOnClick = false) { dialog ->
-                val newName = normalizeWorkspaceFileName(editor.text.toString(), file.extension)
+                val newName = normalizeWorkspaceFileName(editor.text.toString(), extension)
                 if (newName == null) {
                     dialog.showFieldError("文件名不能为空")
                     return@Action
                 }
-                if (newName == file.name) {
+                if (newName == fileName) {
                     dialog.dismiss()
                     return@Action
                 }
-                val target = File(file.parentFile, newName)
-                when {
-                    target.exists() -> dialog.showFieldError("已存在同名文件")
-                    file.renameTo(target) -> {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    runCatching { rename(newName) }.onSuccess {
                         Toast.makeText(context, "已改名", Toast.LENGTH_SHORT).show()
                         refreshWorkspaceTree()
                         dialog.dismiss()
-                    }
-                    else -> dialog.showFieldError("改名失败")
+                    }.onFailure { dialog.showFieldError(it.message ?: "改名失败") }
                 }
             }
         ).show()
@@ -1192,16 +1270,24 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             ?: sanitized
     }
 
-    private fun confirmDeleteWorkspaceFile(file: File, delete: () -> Boolean = file::delete) {
+    private fun confirmDeleteWorkspaceFile(file: File, delete: () -> Boolean = file::delete) =
+        confirmDeleteWorkspaceFile(file.name) {
+            withContext(Dispatchers.IO) { check(delete()) { "删除失败" } }
+        }
+
+    private fun confirmDeleteWorkspaceFile(fileName: String, delete: suspend () -> Unit) {
+        val context = requireContext()
         ManTouDialog(
-            requireContext(),
+            context,
             title = "删除文件",
-            message = "确定要删除「${file.name}」吗？",
+            message = "确定要删除「$fileName」吗？",
             secondary = Action("取消"),
             primary = Action("删除", destructive = true) {
-                val deleted = runCatching(delete).getOrDefault(false)
-                Toast.makeText(requireContext(), if (deleted) "已删除" else "删除失败", Toast.LENGTH_SHORT).show()
-                refreshWorkspaceTree()
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val result = runCatching { delete() }
+                    Toast.makeText(context, result.exceptionOrNull()?.message ?: "已删除", Toast.LENGTH_SHORT).show()
+                    refreshWorkspaceTree()
+                }
             }
         ).show()
     }
@@ -1267,9 +1353,35 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
 
     private fun refreshWorkspaceTree() {
         if (::workspaceFileAdapter.isInitialized) {
-            workspaceFileAdapter.submitNodes(AgentWorkspace.loadWorkspaceTree(requireContext()))
+            val context = requireContext()
+            viewLifecycleOwner.lifecycleScope.launch {
+                if (workspaceFileAdapter.itemCount == 0 && AndroidLinuxWorkspace.isAvailable(context)) {
+                    workspaceBinding.tvWorkspacePath.text = "正在准备 Linux 工作区…"
+                }
+                val nodes = readWorkspace { loadWorkspaceNodes(context) }
+                workspaceBinding.tvWorkspacePath.text = if (nodes != null) "/workspace" else "无法打开工作区"
+                if (nodes != null) workspaceFileAdapter.submitNodes(nodes)
+            }
         }
     }
+
+    private suspend fun <T> readWorkspace(read: suspend () -> T): T? =
+        try {
+            read()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            android.util.Log.w("MainFragment", "Unable to read workspace", error)
+            null
+        }
+
+    private fun defaultWorkspacePath(): String =
+        if (AndroidLinuxWorkspace.isAvailable(requireContext())) LinuxWorkspaceDisk.ROOT
+        else ConversationWorkspace.ROOT_PATH
+
+    private suspend fun loadWorkspaceNodes(context: Context): List<WorkspaceNode> =
+        if (AndroidLinuxWorkspace.isAvailable(context)) LinuxWorkspaceDisk.tree(context)
+        else withContext(Dispatchers.IO) { AgentWorkspace.loadWorkspaceTree(context) }
 
     private fun applyWallpaper() {
         val wallpaperUri = WallpaperStore.getWallpaperUri(requireContext())
@@ -1803,9 +1915,11 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
 
         viewModel.selectedWorkspace.observe(viewLifecycleOwner) { path ->
+            val displayPath = path ?: defaultWorkspacePath()
             chatBinding.tvConversationWorkspace.text =
-                "工作区 · ${path?.substringAfterLast('/') ?: "根目录"}"
-            chatBinding.workspaceSelector.contentDescription = path ?: ConversationWorkspace.ROOT_PATH
+                if (displayPath == LinuxWorkspaceDisk.ROOT) "Linux 工作区"
+                else "工作区 · ${path?.substringAfterLast('/') ?: "根目录"}"
+            chatBinding.workspaceSelector.contentDescription = displayPath
         }
 
         // 观察当前活跃模型名称
@@ -2329,6 +2443,11 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         statsRow.addView(verticalDivider())
         statsRow.addView(createStatColumn("占用比例", percentValue), statColumnParams())
         container.addView(statsRow)
+        container.addView(buildChatOutputLimitRow(), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(12)
+        })
         container.addView(buildValidationStrategyRow(), LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
@@ -2536,11 +2655,47 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         return scroll
     }
 
+    private fun buildChatOutputLimitRow(): View {
+        val context = requireContext()
+        return buildContextControlRow({ "单次回复上限 · ${formatNumber(ContextLimitStore.getChatOutputLimit(context))} Token" }) { refresh ->
+            val current = ContextLimitStore.getChatOutputLimit(context)
+            ManTouDialog(
+                context,
+                title = "单次回复上限",
+                message = "适用于普通聊天。常用 16,384，长文可选 32,768。模型或服务可能有更低的上限。",
+                options = ContextLimitStore.CHAT_OUTPUT_OPTIONS.map { limit ->
+                    Option("${formatNumber(limit)} Token", checked = current == limit) {
+                        ContextLimitStore.setChatOutputLimit(context, limit)
+                        refresh()
+                    }
+                }
+            ).show()
+        }
+    }
+
     private fun buildValidationStrategyRow(): View {
+        val context = requireContext()
+        return buildContextControlRow({ "验收策略 · ${HarnessSettingsStore.validation(context).label}" }) { refresh ->
+            val current = HarnessSettingsStore.validation(context)
+            ManTouDialog(
+                context,
+                title = "验收策略",
+                message = "设置新任务的验收设备范围和页面自测要求。",
+                options = HarnessValidationProfile.entries.map { option ->
+                    Option(option.label, option.description, checked = current == option) {
+                        HarnessSettingsStore.setValidation(context, option)
+                        refresh()
+                    }
+                }
+            ).show()
+        }
+    }
+
+    private fun buildContextControlRow(label: () -> String, open: (refresh: () -> Unit) -> Unit): View {
         val context = requireContext()
         return TextView(context).apply {
             fun updateLabel() {
-                text = "验收策略 · ${HarnessSettingsStore.validation(context).label}"
+                text = label()
             }
 
             updateLabel()
@@ -2554,20 +2709,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             compoundDrawablePadding = dp(8)
             background = context.dialogRipple(R.color.mt_dialog_control, 14)
             isFocusable = true
-            setOnClickListener {
-                val current = HarnessSettingsStore.validation(context)
-                ManTouDialog(
-                    context,
-                    title = "验收策略",
-                    message = "设置新任务的验收设备范围和页面自测要求。",
-                    options = HarnessValidationProfile.entries.map { option ->
-                        Option(option.label, option.description, checked = current == option) {
-                            HarnessSettingsStore.setValidation(context, option)
-                            updateLabel()
-                        }
-                    }
-                ).show()
-            }
+            setOnClickListener { open(::updateLabel) }
         }
     }
 
