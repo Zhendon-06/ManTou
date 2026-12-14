@@ -1,6 +1,7 @@
 package com.hfad.mantou.utils.harness
 
 import com.google.gson.Gson
+import com.hfad.mantou.utils.project.PLAIN_TEXT_SAMPLE
 import com.hfad.mantou.utils.project.WebAppAcceptanceAction
 import com.hfad.mantou.utils.project.WebAppAcceptanceActionType
 import com.hfad.mantou.utils.project.WebAppAcceptanceAssertion
@@ -103,9 +104,10 @@ object GeneratedAppHarnessScripts {
                 passed: !!rendered,
                 message: '首屏没有渲染出可见内容'
               }];
-              var primaryScript = ${gson.toJson(primaryScript)};
-              if (cases[0].passed && primaryScript) {
-                cases = cases.concat(await new Function(primaryScript)());
+              if (cases[0].passed) {
+                cases = cases.concat(await (function () {
+                  ${primaryScript ?: "return [];"}
+                })());
               }
               return cases;
             })();
@@ -659,6 +661,14 @@ object GeneratedAppHarnessScripts {
                 var normalizedText = (element.innerText || element.textContent || '').replace(/\s+/g, ' ').trim();
                 if (type === 'TEXT_EQUALS') return normalizedText === String(assertion.value || '');
                 if (type === 'TEXT_CONTAINS') return normalizedText.indexOf(String(assertion.value || '')) >= 0;
+                if (type === 'PLAIN_TEXT') {
+                  var sample = ${gson.toJson(PLAIN_TEXT_SAMPLE)};
+                  var sampleText = sample.slice('<b>'.length, -'</b>'.length);
+                  return isVisible(element) && (element.innerText || '').includes(sample) &&
+                    !Array.from(element.querySelectorAll('b')).some(function (child) {
+                      return child.textContent === sampleText;
+                    });
+                }
                 if (type === 'VALUE_EQUALS') return String(element.value == null ? '' : element.value) === String(assertion.value || '');
                 if (type === 'ATTRIBUTE_EQUALS') {
                   return element.getAttribute(String(assertion.attribute || '')) === String(assertion.value || '');
@@ -667,7 +677,8 @@ object GeneratedAppHarnessScripts {
               }
 
               function assertionDescription(assertion) {
-                var value = assertion.count == null ? assertion.value : assertion.count;
+                var value = assertion.type === 'PLAIN_TEXT' ? ${gson.toJson(PLAIN_TEXT_SAMPLE)}
+                  : assertion.count == null ? assertion.value : assertion.count;
                 return String(assertion.type) + ' ' + String(assertion.target || '') +
                   (value == null ? '' : ' = ' + String(value));
               }
@@ -728,15 +739,16 @@ object GeneratedAppHarnessScripts {
         qualityGateContract: WebQualityGateContract = WebQualityGateContract(),
         expectedViewport: WebQualityViewport? = null
     ): String {
-        val qualitySource = gson.toJson(qualityGateSuite(qualityGateContract, expectedViewport))
-        val acceptanceSource = gson.toJson(acceptanceSuite(acceptanceContract))
+        val qualitySource = qualityGateSuite(qualityGateContract, expectedViewport)
+        val acceptanceSource = acceptanceSuite(acceptanceContract)
         return """
             return (async function () {
-              function execute(source) {
-                return Promise.resolve((new Function(source)).call(window));
-              }
-              var qualityCases = await execute($qualitySource);
-              var acceptanceCases = await execute($acceptanceSource);
+              var qualityCases = await (function () {
+                $qualitySource
+              }).call(window);
+              var acceptanceCases = await (function () {
+                $acceptanceSource
+              }).call(window);
               return [].concat(qualityCases || [], acceptanceCases || []);
             })();
         """.trimIndent()
@@ -824,6 +836,10 @@ object GeneratedAppHarnessScripts {
                 } else {
                     require(assertion.value != null) { "${assertion.type} requires a value" }
                 }
+            }
+            WebAppAcceptanceAssertionType.PLAIN_TEXT -> {
+                require(!assertion.target.isNullOrBlank()) { "PLAIN_TEXT requires a target selector" }
+                require(assertion.value == null) { "PLAIN_TEXT uses the fixed sample" }
             }
             WebAppAcceptanceAssertionType.EXISTS,
             WebAppAcceptanceAssertionType.NOT_EXISTS,

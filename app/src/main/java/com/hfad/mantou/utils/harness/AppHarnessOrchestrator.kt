@@ -5,6 +5,9 @@ import com.hfad.mantou.data.logging.HarnessTraceLogger
 import com.hfad.mantou.data.logging.HarnessTraceStatus
 import com.hfad.mantou.data.logging.elapsedMillisSince
 import com.hfad.mantou.data.logging.record
+import com.hfad.mantou.utils.linux.LinuxWorkspaceJob
+import com.hfad.mantou.utils.linux.RUN_LINUX_TOOL
+import com.hfad.mantou.utils.project.ConversationWorkspace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -257,7 +260,7 @@ class AppHarnessOrchestrator(
                     stage = GenerateTaskState.Stage.MODEL,
                     outcome = GenerateTaskState.Outcome.RUNNING,
                     message = when (activePurpose) {
-                        HarnessModelPurpose.INITIAL -> "正在请求模型规划并生成下一个项目文件"
+                        HarnessModelPurpose.INITIAL -> "正在请求模型处理项目文件"
                         HarnessModelPurpose.TOOL_FOLLOW_UP -> "正在把工具结果回传模型"
                         HarnessModelPurpose.REPAIR -> "正在请求模型规划下一项诊断修复"
                     },
@@ -272,7 +275,8 @@ class AppHarnessOrchestrator(
                         iteration = iteration,
                         messages = messages.toList(),
                         diagnostics = feedback?.diagnostics.orEmpty().let(::compactDiagnostics),
-                        metadata = request.metadata
+                        metadata = request.metadata,
+                        reserveRecoveryTurn = ::reserveModelTurn
                     ),
                     emit = { stage, outcome, message, diagnostics ->
                         emit(
@@ -527,6 +531,7 @@ class AppHarnessOrchestrator(
 
             scheduledTasks.forEachIndexed { taskIndex, task ->
                 currentCoroutineContext().ensureActive()
+                if (task.path in request.completedFileTasks) return@forEachIndexed
                 val taskStartedAt = System.nanoTime()
                 val taskNumber = taskIndex + 1
                 val taskMetadata = request.metadata + mapOf(
@@ -602,6 +607,7 @@ class AppHarnessOrchestrator(
                             purpose = activePurpose,
                             iteration = iteration,
                             messages = taskMessages.toList(),
+                            reserveRecoveryTurn = ::reserveModelTurn,
                             metadata = taskMetadata
                         ),
                         emit = { stage, outcome, message, diagnostics ->
@@ -667,7 +673,7 @@ class AppHarnessOrchestrator(
                         diagnostics = compactDiagnostics(result.diagnostics),
                         operation = call.name
                     )
-                    completed = call.name == TOOL_WRITE_FILE &&
+                    completed = (call.name == TOOL_WRITE_FILE || call.name == RUN_LINUX_TOOL) &&
                         call.arguments["path"] == task.path &&
                         result.success &&
                         task.path in result.changedFiles
@@ -796,7 +802,7 @@ class AppHarnessOrchestrator(
                 stage = stage,
                 outcome = if (result.passed) {
                     GenerateTaskState.Outcome.PASSED
-                } else if (reportOnly) {
+                } else if (reportOnly && !result.blockingFailure) {
                     GenerateTaskState.Outcome.WARNING
                 } else {
                     GenerateTaskState.Outcome.FAILED
@@ -901,7 +907,7 @@ class AppHarnessOrchestrator(
                             )
                             gate = HarnessGate.TEST_SUITE
                             transitionReason = "shallow_acceptance_passed"
-                        } else if (request.shallowAcceptance) {
+                        } else if (request.shallowAcceptance || result.blockingFailure) {
                             runCodingIteration(
                                 purpose = HarnessModelPurpose.REPAIR,
                                 feedback = result.toRepairFeedback(HarnessCheckKind.SELF_TEST)
@@ -972,7 +978,7 @@ class AppHarnessOrchestrator(
                         } else {
                             null
                         }
-                        if (result.passed || request.shallowAcceptance) {
+                        if (result.passed || (request.shallowAcceptance && !result.blockingFailure)) {
                             emit(
                                 stage = GenerateTaskState.Stage.DELIVER,
                                 outcome = if (selfTestBypassed || !result.passed) {
@@ -1463,7 +1469,7 @@ class AppHarnessOrchestrator(
             appendLine("<harness_file_task_feedback>")
             appendLine("$reason: 目标文件 ${escapeTaskText(task.path)} 尚未成功写入。")
             appendLine("本任务不能提前结束，也不能返回多个动作。")
-            appendLine("请只返回写入 ${escapeTaskText(task.path)} 的单个 mantou-write 动作。")
+            appendLine("请只返回一个能写入 ${escapeTaskText(task.path)} 的可用动作。")
             append("</harness_file_task_feedback>")
         }
     }
@@ -1482,6 +1488,13 @@ class AppHarnessOrchestrator(
         val allowed = when (call.name) {
             TOOL_READ_FILE -> requestedPath in allowedReadPaths
             TOOL_WRITE_FILE -> requestedPath == task.path
+            RUN_LINUX_TOOL -> runCatching {
+                val job = LinuxWorkspaceJob.parse(call.arguments.getValue("content"))
+                job.output == requestedPath && (job.output == null || job.output == task.path) &&
+                    job.inputs.all {
+                        it in allowedReadPaths || it.startsWith("${ConversationWorkspace.IMPORTED_ASSET_PATH}/")
+                    }
+            }.getOrDefault(false)
             else -> false
         }
         if (allowed) return null

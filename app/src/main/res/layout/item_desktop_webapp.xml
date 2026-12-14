@@ -4,14 +4,13 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_margin="4dp"
-    android:background="@android:color/transparent"
+    android:background="@drawable/bg_glass_card"
     android:foreground="?attr/selectableItemBackground"
     android:gravity="center_horizontal"
     android:orientation="vertical"
     android:paddingHorizontal="6dp"
     android:paddingTop="10dp"
-    android:paddingBottom="14dp"
-    android:tag="glass:card">
+    android:paddingBottom="14dp">
 
     <ImageView
         android:id="@+id/ivAppIcon"

@@ -1,6 +1,7 @@
 package com.hfad.mantou.view.dialog
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
@@ -25,8 +26,10 @@ internal class ImagePreviewDialog(
             addView(preview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(ImageButton(context).apply {
                 setImageResource(R.drawable.ic_dialog_close)
+                imageTintList = ColorStateList.valueOf(context.getColor(R.color.mt_text_primary))
                 contentDescription = context.getString(R.string.dialog_close)
-                background = context.dialogRipple(R.color.mt_generate_surface_soft, 24, onDark = true)
+                background = context.dialogRipple(R.color.mt_surface, 24)
+                elevation = context.dialogDp(4).toFloat()
                 setOnClickListener { dismiss() }
             }, FrameLayout.LayoutParams(context.dialogDp(48), context.dialogDp(48), Gravity.TOP or Gravity.END).apply {
                 topMargin = context.dialogDp(12)

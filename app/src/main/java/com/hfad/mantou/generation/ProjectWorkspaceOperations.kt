@@ -43,7 +43,8 @@ internal object ProjectWorkspaceOperations {
                 runCatching {
                     WebProjectPlanCodec.parse(planFile.readText()).manifest.copy(
                         projectId = draft.manifest.projectId,
-                        stateFile = draft.manifest.stateFile
+                        stateFile = draft.manifest.stateFile,
+                        strictScripts = draft.manifest.strictScripts
                     )
                 }.getOrNull()
             }
@@ -161,7 +162,8 @@ internal object ProjectWorkspaceOperations {
         val parsedManifest = runCatching {
             WebProjectPlanCodec.parse(content).manifest.copy(
                 projectId = binding.manifest.projectId,
-                stateFile = binding.manifest.stateFile
+                stateFile = binding.manifest.stateFile,
+                strictScripts = binding.manifest.strictScripts
             )
         }.getOrElse { error ->
             return com.hfad.mantou.utils.project.WebProjectToolExecutionResult(
@@ -216,7 +218,8 @@ internal object ProjectWorkspaceOperations {
         val planContent = projectFileTool.read(PROJECT_PLAN_FILE_NAME).content
         val parsedManifest = WebProjectPlanCodec.parse(planContent).manifest.copy(
             projectId = binding.manifest.projectId,
-            stateFile = binding.manifest.stateFile
+            stateFile = binding.manifest.stateFile,
+            strictScripts = binding.manifest.strictScripts
         )
         require(parsedManifest.entryPoint == binding.manifest.entryPoint) {
             "项目入口在发布前发生变化"

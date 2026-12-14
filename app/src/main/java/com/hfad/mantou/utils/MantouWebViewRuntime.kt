@@ -20,6 +20,7 @@ import com.hfad.mantou.tool.impl.SpeechTool
 import com.hfad.mantou.tool.impl.WebAppDeviceHost
 import com.hfad.mantou.tool.impl.WebAppDevicePage
 import com.hfad.mantou.tool.impl.WebAppMedia
+import com.hfad.mantou.utils.linux.LinuxProjectProjection
 import com.hfad.mantou.utils.project.WebAppProjectSnapshot
 import com.hfad.mantou.utils.project.WebAppProjectWorkspace
 import com.hfad.mantou.utils.project.WebProjectPaths
@@ -45,14 +46,24 @@ object MantouWebViewRuntime {
             AppGenerator.withMantouWebAppUserAgent(webView.settings.userAgentString)
 
         ToolRegistry.init(webView.context)
-        val storageFile = if (contentServer == null) AppGenerator.ensureWebAppDataFile(snapshot.entryFile)
-            else WebAppProjectWorkspace.runtimeStateFile(snapshot.projectRoot)
+        val linuxManaged = contentServer != null &&
+            LinuxProjectProjection.isProjectView(webView.context, snapshot.projectRoot)
+        val linuxStateRoot = if (linuxManaged) {
+            val id = WebProjectPaths.sha256(snapshot.manifest.projectId.toByteArray())
+            File(webView.context.noBackupFilesDir, "linux_app_data/$id")
+        } else null
+        val storageFile = when {
+            linuxStateRoot != null -> WebAppProjectWorkspace.runtimeStateFile(linuxStateRoot)
+            contentServer == null -> AppGenerator.ensureWebAppDataFile(snapshot.entryFile)
+            else -> WebAppProjectWorkspace.runtimeStateFile(snapshot.projectRoot)
+        }
         val entryUrl = contentServer?.entryUrl ?: Uri.fromFile(snapshot.entryFile).toString()
         val statePath = storageFile.canonicalPath
         val workspacePath = AgentWorkspace.webDir(webView.context).canonicalPath + File.separator
-        val page = if (statePath.startsWith(workspacePath)) {
-            val key = WebProjectPaths.sha256(snapshot.projectRoot.canonicalPath.toByteArray()).take(32)
-            val directory = WebAppProjectWorkspace.runtimeMediaDirectory(snapshot.projectRoot)
+        val page = if (linuxManaged || statePath.startsWith(workspacePath)) {
+            val storageRoot = linuxStateRoot ?: snapshot.projectRoot
+            val key = WebProjectPaths.sha256(storageRoot.canonicalPath.toByteArray()).take(32)
+            val directory = WebAppProjectWorkspace.runtimeMediaDirectory(storageRoot)
             val mediaHost = contentServer?.originHost
                 ?: WebProjectContentServer.originHostForIdentity(snapshot.manifest.projectId)
             WebAppDevicePage(

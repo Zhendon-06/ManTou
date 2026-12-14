@@ -153,6 +153,7 @@ object AppGenerator {
             - 不得使用 CDN、网络字体、远程脚本、远程样式或远程图片。
             - 允许 ES modules 和 `fetch()` 读取同项目 JSON；路径必须相对于当前项目。
             - HTML 负责语义结构，CSS 负责完整视觉系统，JavaScript 负责真实交互；不要把大量 CSS/JS 重新内联回 HTML。
+            - 把用户输入、导入内容和存储数据用 textContent 渲染；交互用本地 JS 文件和 addEventListener，避免内联脚本、事件属性、eval 和 new Function。
             - 跨文件的 class、id、data-*、CSS 选择器和 DOM 查询必须逐项一致；不得让 HTML 与 CSS/JavaScript 使用不同版本的结构命名。
             - 应用命名使用“馒头xxx”的自然名称，入口必须包含移动端 viewport、非空 title、清晰主任务、空状态和完整交互。
             - 使用计划中的 CSS 视口和真实可用空间做响应式布局。设备配置约 ${configuration.screenWidthDp}×${configuration.screenHeightDp} dp，当前方向 $orientation。
@@ -204,7 +205,7 @@ object AppGenerator {
             - 删除文件：`<mantou-delete path="相对路径"/>`
             - 本轮完成：`<mantou-finish/>`
 
-            写文件必须返回该文件的完整最终内容，不输出 diff。收到工具结果后再决定下一项动作。Harness 返回诊断时，先读取相关文件，再逐文件修复，最后重新 finish。
+            新建文件使用 mantou-write 返回完整内容。Harness 报告纯文本回归或脚本策略失败时，沿输入到输出查找相关文件，读取后用 mantou-patch 和返回的 SHA-256 修复，最后重新 finish。
 
             # 数据与 Android 能力
             - 依据计划为每项业务数据使用真实来源。用户记录首次打开默认为空，显示下一步操作；统计由实际记录计算。仅在用户要求时加入明确标识且与正式数据隔离的示例。数据不可用时显示空态、错误或重试入口，不用预填记录、随机数或固定结果冒充成功。
@@ -655,6 +656,12 @@ object AppGenerator {
         }
         return issues
     }
+
+    internal fun withExternalRuntimeGuard(html: String, scriptPath: String): String =
+        insertIntoHead(withoutRuntimeGuard(html), """<script src="$scriptPath"></script>""")
+
+    internal val runtimeGuardScript: String
+        get() = WEB_APP_RUNTIME_GUARD.substringAfter("<script>").substringBeforeLast("</script>")
 
     private fun withoutRuntimeGuard(content: String): String {
         val start = content.indexOf(WEB_APP_RUNTIME_GUARD_START)

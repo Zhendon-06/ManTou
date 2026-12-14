@@ -33,9 +33,9 @@
 
     <TextView
         android:id="@+id/tvNodeBadge"
+        style="@style/Widget.ManTou.Capsule.Small"
         android:layout_width="wrap_content"
         android:layout_height="24dp"
-        android:background="@drawable/bg_workspace_badge"
         android:gravity="center"
         android:minWidth="34dp"
         android:paddingHorizontal="8dp"
@@ -50,4 +50,12 @@
         android:layout_height="24dp"
         android:layout_marginStart="10dp"
         android:contentDescription="@null" />
+
+    <ImageButton
+        android:id="@+id/ivNodeActions"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:src="@drawable/ic_more_vert"
+        android:visibility="gone" />
 </LinearLayout>

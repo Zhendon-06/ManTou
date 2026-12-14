@@ -130,6 +130,7 @@ class AppearanceSettingsActivity : AppCompatActivity() {
                 setTypeface(typeface, Typeface.BOLD)
                 isClickable = true
                 isFocusable = true
+                if (color == AppearanceSettingsStore.AUTO_TEXT_COLOR) elevation = dp(2).toFloat()
                 background = createColorOptionBackground(color, selected = false)
                 text = if (color == AppearanceSettingsStore.AUTO_TEXT_COLOR) "✓ 自动" else ""
                 setTextColor(getColor(R.color.mt_text_primary))
@@ -233,14 +234,15 @@ class AppearanceSettingsActivity : AppCompatActivity() {
     }
 
     private fun createColorOptionBackground(color: Int, selected: Boolean): GradientDrawable {
-        val radius = if (color == AppearanceSettingsStore.AUTO_TEXT_COLOR) dp(18).toFloat() else dp(23).toFloat()
         return GradientDrawable().apply {
-            cornerRadius = radius
+            cornerRadius = dp(23).toFloat()
             setColor(if (color == AppearanceSettingsStore.AUTO_TEXT_COLOR) Color.WHITE else color)
-            setStroke(
-                dp(if (selected) 2 else 1),
-                if (selected) getColor(R.color.mt_primary) else getColor(R.color.mt_outline)
-            )
+            if (selected || color != AppearanceSettingsStore.AUTO_TEXT_COLOR) {
+                setStroke(
+                    dp(if (selected) 2 else 1),
+                    if (selected) getColor(R.color.mt_primary) else getColor(R.color.mt_outline)
+                )
+            }
         }
     }
 

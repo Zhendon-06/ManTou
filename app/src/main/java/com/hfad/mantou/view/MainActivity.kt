@@ -5,31 +5,41 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnNextLayout
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.recyclerview.widget.RecyclerView
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.divider.MaterialDividerItemDecoration
 import com.hfad.mantou.R
 import com.hfad.mantou.service.HarnessForegroundService
-import com.hfad.mantou.view.glass.GlassHandle
-import com.hfad.mantou.view.glass.LiquidGlass
+import com.hfad.mantou.utils.linux.LinuxWorkspaceDisk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
     lateinit var drawerLayout: DrawerLayout
         private set
-    private var glassHandle: GlassHandle? = null
     private var useDarkStatusBarIcons = true
     private var useDarkNavigationBarIcons = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            try {
+                LinuxWorkspaceDisk.start(applicationContext)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("MainActivity", "Could not start the Linux workspace", error)
+            }
+        }
         enableEdgeToEdge()
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -71,39 +81,14 @@ class MainActivity : AppCompatActivity() {
             )
             insets
         }
-
-        drawerLayout.post {
-            if (isFinishing || isDestroyed) return@post
-            glassHandle = LiquidGlass.install(this, drawerLayout)
-            drawerLayout.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
-                override fun onDrawerSlide(drawerView: android.view.View, slideOffset: Float) {
-                    glassHandle?.refresh()
-                }
-
-                override fun onDrawerOpened(drawerView: android.view.View) {
-                    glassHandle?.refresh()
-                }
-
-                override fun onDrawerClosed(drawerView: android.view.View) {
-                    glassHandle?.refresh()
-                }
-            })
-        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         ViewCompat.requestApplyInsets(findViewById(R.id.main))
         ViewCompat.requestApplyInsets(findViewById(R.id.drawerMenu))
-        // Glass targets use pixel bounds; refresh after the rotated layout is measured.
-        drawerLayout.doOnNextLayout {
-            glassHandle?.refresh()
-        }
         drawerLayout.requestLayout()
-        drawerLayout.post {
-            applySystemBarIconAppearance()
-            glassHandle?.refresh()
-        }
+        drawerLayout.post(::applySystemBarIconAppearance)
     }
 
     override fun onNewIntent(intent: Intent) {

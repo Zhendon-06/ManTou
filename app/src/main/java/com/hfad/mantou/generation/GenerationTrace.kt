@@ -48,7 +48,8 @@ internal object GenerationTrace {
 
     fun createHarnessTraceLogger(
         sessionId: Long,
-        expectedRunId: String
+        expectedRunId: String,
+        onEvent: (HarnessTraceEvent) -> Unit = {}
     ): HarnessTraceLogger {
         val sequence = AtomicLong()
         return HarnessTraceLogger { event ->
@@ -58,6 +59,7 @@ internal object GenerationTrace {
                 sequence = sequence.incrementAndGet(),
                 event = event
             )
+            onEvent(event)
         }
     }
 

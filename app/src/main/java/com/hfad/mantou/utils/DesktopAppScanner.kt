@@ -5,6 +5,8 @@ import com.hfad.mantou.R
 import com.hfad.mantou.utils.project.ConversationWorkspace
 import com.hfad.mantou.utils.project.WebAppProjectSnapshot
 import com.hfad.mantou.utils.project.WebAppProjectWorkspace
+import com.hfad.mantou.utils.linux.LinuxWorkspaceDisk
+import com.hfad.mantou.utils.linux.LinuxProjectProjection
 import java.io.File
 import java.nio.file.Files
 import java.util.Locale
@@ -35,6 +37,15 @@ object DesktopAppScanner {
         val workspace = ConversationWorkspace(context.filesDir)
         return scanWorkspace(workspace, workspace.directory(null))
             .sortedBy { it.displayName.lowercase(Locale.US) }
+    }
+
+    internal suspend fun loadLinuxApps(context: Context): List<DesktopAppItem> {
+        val directories = LinuxWorkspaceDisk.entries(context).filter { it.directory }.map { it.path }.toSet()
+        return LinuxProjectProjection.projectPaths(context)
+            .filter { project -> directories.any { it.startsWith("$project/${WebAppProjectWorkspace.RELEASES_DIRECTORY_NAME}/") } }
+            .map { project ->
+                DesktopAppItem(sanitizeDisplayName(project.substringAfterLast('/')), project, pickIconRes(project), 0)
+            }.sortedBy { it.displayName.lowercase(Locale.US) }
     }
 
     private fun scanWorkspace(workspace: ConversationWorkspace, directory: File): List<DesktopAppItem> {

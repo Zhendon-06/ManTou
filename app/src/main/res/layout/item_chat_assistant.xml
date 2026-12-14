@@ -12,13 +12,12 @@
 
     <ImageView
         android:id="@+id/ivAvatar"
+        style="@style/Widget.ManTou.Capsule.Small"
         android:layout_width="36dp"
         android:layout_height="36dp"
-        android:background="@android:color/transparent"
         android:contentDescription="@string/app_name"
         android:padding="6dp"
         android:src="@drawable/mantou"
-        android:tag="glass:circle"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
@@ -71,6 +70,14 @@
             android:visibility="gone"
             tools:visibility="gone" />
 
+        <LinearLayout
+            android:id="@+id/executionPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
         <com.hfad.mantou.view.markdown.MarkdownTextView
             android:id="@+id/tvMessage"
             android:layout_width="match_parent"
@@ -80,6 +87,13 @@
             android:textColor="@color/mt_text_primary"
             android:textSize="16sp"
             tools:text="我已经查看了工作区的结构。" />
+
+        <LinearLayout
+            android:id="@+id/artifactCards"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/statusContainer"
@@ -144,15 +158,16 @@
 
             <ImageButton
                 android:id="@+id/btnFullscreen"
+                style="@style/Widget.ManTou.Capsule"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
                 android:layout_gravity="end|top"
                 android:layout_margin="8dp"
-                android:background="@android:color/transparent"
-                android:elevation="4dp"
+                android:clipToOutline="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:scaleType="centerInside"
                 android:src="@drawable/tobig"
-                android:tag="glass:circle" />
+                android:tint="@color/mt_text_primary" />
 
         </com.google.android.material.card.MaterialCardView>
 

@@ -1,5 +1,6 @@
 package com.hfad.mantou.utils.project
 
+import com.hfad.mantou.utils.harness.HarnessSingleActionProtocol
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,6 +53,28 @@ class WebProjectFileToolTest {
         val deleted = tool.delete("scripts/app.js", updated.afterSha256)
         assertEquals(updated.afterSha256, deleted.deletedSha256)
         assertFalse(File(workspaceRoot, "scripts").exists())
+    }
+
+    @Test
+    fun repairActionAppliesDiffOnlyToTheReadVersion() {
+        val tool = WebProjectFileTool(workspaceRoot)
+        val original = tool.write("app.js", "preview.innerHTML = note;\n")
+        val command = """
+            <mantou-patch path="app.js" sha256="${original.afterSha256}">
+            --- a/app.js
+            +++ b/app.js
+            @@ -1 +1 @@
+            -preview.innerHTML = note;
+            +preview.textContent = note;
+            </mantou-patch>
+        """.trimIndent()
+        val call = HarnessSingleActionProtocol.parse(command, "repair-note").toolCalls.single()
+
+        val repaired = tool.execute(call.name, call.arguments)
+        assertTrue(repaired.output, repaired.success)
+        assertEquals(listOf("app.js"), repaired.changedFiles)
+        assertEquals("preview.textContent = note;\n", tool.read("app.js").content)
+        assertFalse(tool.execute(call.name, call.arguments).success)
     }
 
     @Test

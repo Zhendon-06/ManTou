@@ -5,7 +5,9 @@ import android.graphics.Color
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.hfad.mantou.utils.AppGenerator
 import com.hfad.mantou.utils.WebProjectContentServer
+import com.hfad.mantou.utils.project.PLAIN_TEXT_SAMPLE
 import com.hfad.mantou.utils.project.WebAppAcceptanceAction
 import com.hfad.mantou.utils.project.WebAppAcceptanceActionType
 import com.hfad.mantou.utils.project.WebAppAcceptanceAssertion
@@ -426,6 +428,98 @@ class GeneratedAppWebViewInspectorInstrumentedTest {
                 it.name.contains("acceptance:storage-reload-isolation") && it.passed
             }
         )
+    }
+
+    @Test
+    fun strictProjectChecksPlainTextOnSaveAndReopen() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "plain-text-${System.nanoTime()}")
+        try {
+            val entry = writeProjectFile(
+                root,
+                "index.html",
+                AppGenerator.ensureWebAppIdentity(
+                    """
+                    <!doctype html>
+                    <html lang="zh-CN"><head><meta charset="UTF-8">
+                    <meta name="viewport" content="width=device-width, initial-scale=1">
+                    <title>笔记</title><style>input,button { min-width: 48px; min-height: 48px; }</style>
+                    <script src="note.js" defer></script></head>
+                    <body><main><label for="note">笔记</label><input id="note">
+                    <button id="save">保存</button><p id="preview">未保存</p></main></body>
+                    </html>
+                    """.trimIndent()
+                )
+            )
+            val textAssertion = WebAppAcceptanceAssertion(WebAppAcceptanceAssertionType.PLAIN_TEXT, "#preview")
+            val contract = WebAppAcceptanceContract(
+                criteria = listOf(
+                    WebAppAcceptanceCriterion(
+                        id = "note-plain-text",
+                        title = "原样显示笔记",
+                        priority = WebAppAcceptancePriority.P0,
+                        covers = listOf(WebAppAcceptanceCoverage.PERSISTENCE),
+                        actions = listOf(
+                            WebAppAcceptanceAction(WebAppAcceptanceActionType.INPUT, "#note", PLAIN_TEXT_SAMPLE),
+                            WebAppAcceptanceAction(WebAppAcceptanceActionType.CLICK, "#save")
+                        ),
+                        expected = listOf(
+                            textAssertion,
+                            WebAppAcceptanceAssertion(
+                                WebAppAcceptanceAssertionType.STORAGE_EQUALS,
+                                "note",
+                                """{"text":"$PLAIN_TEXT_SAMPLE"}"""
+                            )
+                        ),
+                        reopenExpected = listOf(textAssertion)
+                    )
+                )
+            )
+            val checks = WebViewHarnessInspectorAdapter(inspector)
+            val request = HarnessCheckRequest(
+                runId = "plain-text-${System.nanoTime()}",
+                workspacePath = root.absolutePath,
+                artifactPath = entry.absolutePath,
+                kind = HarnessCheckKind.TEST_SUITE,
+                iteration = 1,
+                acceptanceContract = contract,
+                acceptanceRequired = true,
+                reportOnly = true,
+                qualityGateContract = WebQualityGateContract(
+                    requiredViewports = listOf(WebQualityViewport("phone", 360, 640))
+                ),
+                metadata = mapOf(WebProjectContentServer.STRICT_SCRIPTS_METADATA_KEY to "true")
+            )
+            val appScript = """
+                var store = window.MantouApp.storage;
+                var preview = document.querySelector('#preview');
+                var saved = JSON.parse(store.storageGet('note')).data;
+                if (saved.exists) preview.textContent = JSON.parse(saved.valueJson).text;
+                document.querySelector('#save').addEventListener('click', function () {
+                  var text = document.querySelector('#note').value;
+                  store.storageSet('note', JSON.stringify({ text: text }));
+                  preview.textContent = text;
+                });
+            """.trimIndent()
+            val script = writeProjectFile(root, "note.js", appScript)
+            val passed = checks.runTests(request)
+            assertTrue(passed.diagnostics.joinToString("\n"), passed.passed)
+            assertEquals(1, passed.testCounts?.passed)
+
+            script.writeText(appScript.replace("preview.textContent = JSON.parse", "preview.innerHTML = JSON.parse"))
+            val failed = checks.runTests(request)
+            assertFalse(failed.passed)
+            assertTrue(failed.blockingFailure)
+            assertTrue(failed.diagnostics.any { it.contains("PLAIN_TEXT_REGRESSION_FAILED") })
+
+            entry.writeText(entry.readText().replace("</head>", "<script>document.title = 'inline';</script></head>"))
+            val csp = checks.inspect(request.copy(kind = HarnessCheckKind.RUNTIME))
+            assertFalse(csp.passed)
+            assertTrue(csp.diagnostics.joinToString("\n"), csp.diagnostics.any { it.contains("SCRIPT_CSP_VIOLATION") })
+        } finally {
+            root.deleteRecursively()
+        }
+        Unit
     }
 
     @Test

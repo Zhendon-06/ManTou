@@ -11,18 +11,17 @@ class HarnessTextSizePolicyTest {
 
         assertEquals(14f, sizes.bodySp)
         assertEquals(13f, sizes.eventSp)
-        assertEquals(10f, sizes.metadataSp)
         assertEquals(12f, sizes.diagnosticsSp)
     }
 
     @Test
     fun `configured size is clamped and all harness text follows it`() {
         assertEquals(
-            HarnessTextSizes(12f, 12f, 10f, 10f),
+            HarnessTextSizes(12f, 12f, 10f),
             HarnessTextSizePolicy.resolve(8f)
         )
         assertEquals(
-            HarnessTextSizes(22f, 21f, 18f, 20f),
+            HarnessTextSizes(22f, 21f, 20f),
             HarnessTextSizePolicy.resolve(30f)
         )
     }

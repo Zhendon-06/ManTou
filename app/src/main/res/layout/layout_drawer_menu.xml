@@ -6,30 +6,33 @@
     android:layout_width="320dp"
     android:layout_height="match_parent"
     android:layout_gravity="start"
-    android:background="@android:color/transparent"
+    android:background="@drawable/bg_glass_sheet"
     android:clickable="true"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:focusable="false"
     android:importantForAccessibility="no"
     android:orientation="vertical"
     android:paddingStart="18dp"
     android:paddingTop="28dp"
     android:paddingEnd="18dp"
-    android:paddingBottom="18dp"
-    android:tag="glass:sheet">
+    android:paddingBottom="18dp">
 
     <LinearLayout
         android:id="@+id/drawerTopActions"
         android:layout_width="match_parent"
         android:layout_height="36dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <LinearLayout
             android:id="@+id/searchContainer"
+            style="@style/Widget.ManTou.Capsule.Small"
             android:layout_width="0dp"
             android:layout_height="32dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_appearance_input"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="16dp"
@@ -62,11 +65,13 @@
 
         <ImageButton
             android:id="@+id/btnArchiveToggle"
+            style="@style/Widget.ManTou.Capsule.Small"
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:layout_marginStart="12dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clipToOutline="true"
             android:contentDescription="查看归档"
+            android:foreground="?attr/selectableItemBackground"
             android:padding="6dp"
             android:src="@drawable/ic_archive_outline"
             app:tint="@color/mt_text_primary" />

@@ -14,7 +14,8 @@ data class ChatMessage(
     val thinking: String? = null,
     val statusText: String? = null,
     val showStatusLoader: Boolean = false,
-    val generateTaskState: GenerateTaskState? = null
+    val generateTaskState: GenerateTaskState? = null,
+    val executionDetails: ChatExecutionDetails? = null
 ) {
     companion object {
         const val ROLE_USER = "user"

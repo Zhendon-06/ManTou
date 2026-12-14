@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linux_workspace_title">Linux 脚本执行</string>
+    <string name="linux_workspace_summary">允许 Agent 在持久的 Linux 工作区运行 Python 和 Shell</string>
+    <string name="linux_workspace_unavailable">此安装包未包含 Linux 运行环境</string>
+    <string name="linux_file_opening">正在从 Linux 读取文件…</string>
+    <string name="linux_file_invalid">文件路径无效</string>
+    <string name="linux_file_read_error">无法读取文件</string>
+    <string name="workspace_file_open_external">用其他应用打开</string>
+    <string name="workspace_file_no_external_app">未找到能打开此文件的应用</string>
+    <string name="linux_file_external_prompt">请选择应用打开此文件，或导出文件。</string>
+    <string name="linux_file_external_missing">未找到能打开此文件的应用。你可以导出文件。</string>
+    <string name="linux_file_preparing_external">正在准备文件…</string>
+    <string name="workspace_file_external_error">无法打开文件：%1$s</string>
+    <string name="linux_file_previous_page">上一页</string>
+    <string name="linux_file_next_page">下一页</string>
+    <string name="linux_file_pdf_page">第 %1$d 页，共 %2$d 页</string>
+    <string name="linux_file_retry">重试</string>
+    <string name="linux_file_save">保存</string>
+    <string name="linux_file_saving">正在保存…</string>
+    <string name="linux_file_saved">已保存</string>
+    <string name="linux_file_save_error">保存失败：%1$s</string>
+    <string name="linux_file_export">导出文件</string>
+    <string name="linux_file_exported">文件已导出</string>
+    <string name="linux_file_export_error">导出失败：%1$s</string>
+    <string name="linux_file_back">返回工作区</string>
+    <string name="linux_shell_short_title">Shell</string>
+    <string name="linux_shell_title">Linux Shell</string>
+    <string name="linux_shell_hint">输入 Shell 命令</string>
+    <string name="linux_shell_initial_output">试试 pwd、ls -la 或 cd 目录名</string>
+    <string name="linux_shell_run">运行</string>
+    <string name="linux_shell_stop">停止</string>
+    <string name="linux_shell_clear">清屏</string>
+    <string name="linux_shell_loading">正在准备 Linux Shell…</string>
+    <string name="linux_shell_running">正在运行…</string>
+    <string name="linux_shell_stopped">已停止</string>
+    <string name="linux_shell_exit_code">退出码 %1$d</string>
+    <string name="linux_shell_error">执行失败：%1$s</string>
+    <string name="linux_shell_timeout">命令执行超时，工作区更改已撤销。</string>
+    <string name="linux_shell_root_fallback">原目录已不存在，已回到 Linux 工作区根目录。</string>
+    <string name="linux_file_actions">%1$s的文件操作</string>
+</resources>

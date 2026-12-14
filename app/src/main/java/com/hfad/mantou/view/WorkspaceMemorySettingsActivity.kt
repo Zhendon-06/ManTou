@@ -13,17 +13,13 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.hfad.mantou.databinding.ActivityWorkspaceMemorySettingsBinding
 import com.hfad.mantou.utils.AgentWorkspace
-import kotlinx.coroutines.Dispatchers
+import com.hfad.mantou.utils.AgentWorkspace.Document
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 
 class WorkspaceMemorySettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityWorkspaceMemorySettingsBinding
-    private lateinit var soulFile: File
-    private lateinit var chatFile: File
-    private lateinit var memoryFile: File
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,64 +34,49 @@ class WorkspaceMemorySettingsActivity : AppCompatActivity() {
         }
 
         binding.toolbar.setNavigationOnClickListener { finish() }
-        bindWorkspaceFiles()
         loadDocuments()
         bindEditorScroll(binding.etSoul)
         bindEditorScroll(binding.etChat)
         bindEditorScroll(binding.etMemory)
-        bindSave(binding.btnSaveSoul, binding.etSoul) { soulFile }
-        bindSave(binding.btnSaveChat, binding.etChat) { chatFile }
-        bindSave(binding.btnSaveMemory, binding.etMemory) { memoryFile }
-    }
-
-    private fun bindWorkspaceFiles() {
-        val files = AgentWorkspace.memoryDocuments(this).associateBy { it.fileName }
-        soulFile = requireNotNull(files["SOUL.md"]?.file)
-        chatFile = requireNotNull(files["CHAT.md"]?.file)
-        memoryFile = requireNotNull(files["MEMORY.md"]?.file)
+        bindSave(binding.btnSaveSoul, binding.etSoul, Document.SOUL)
+        bindSave(binding.btnSaveChat, binding.etChat, Document.CHAT)
+        bindSave(binding.btnSaveMemory, binding.etMemory, Document.MEMORY)
     }
 
     private fun loadDocuments() {
+        val buttons = listOf(binding.btnSaveSoul, binding.btnSaveChat, binding.btnSaveMemory)
+        buttons.forEach { it.isEnabled = false }
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    Triple(
-                        soulFile.readText(),
-                        chatFile.readText(),
-                        memoryFile.readText()
-                    )
-                }
+            try {
+                val documents = AgentWorkspace.readDocuments(this@WorkspaceMemorySettingsActivity)
+                binding.etSoul.setText(documents.getValue(Document.SOUL))
+                binding.etChat.setText(documents.getValue(Document.CHAT))
+                binding.etMemory.setText(documents.getValue(Document.MEMORY))
+                buttons.forEach { it.isEnabled = true }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Toast.makeText(this@WorkspaceMemorySettingsActivity, "读取失败：${error.message}", Toast.LENGTH_SHORT).show()
             }
-            result
-                .onSuccess { (soul, chat, memory) ->
-                    binding.etSoul.setText(soul)
-                    binding.etChat.setText(chat)
-                    binding.etMemory.setText(memory)
-                }
-                .onFailure {
-                    Toast.makeText(this@WorkspaceMemorySettingsActivity, "读取失败: ${it.message}", Toast.LENGTH_SHORT).show()
-                }
         }
     }
 
-    private fun bindSave(button: TextView, editor: EditText, fileProvider: () -> File) {
+    private fun bindSave(button: TextView, editor: EditText, document: Document) {
         button.setOnClickListener {
             val text = editor.text?.toString().orEmpty()
-            val file = fileProvider()
+            button.isEnabled = false
             lifecycleScope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        file.parentFile?.mkdirs()
-                        file.writeText(text)
-                    }
+                val context = this@WorkspaceMemorySettingsActivity
+                try {
+                    AgentWorkspace.saveDocument(context, document, text)
+                    Toast.makeText(context, "已保存 ${document.fileName}", Toast.LENGTH_SHORT).show()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Toast.makeText(context, "保存失败：${error.message}", Toast.LENGTH_SHORT).show()
+                } finally {
+                    button.isEnabled = true
                 }
-                result
-                    .onSuccess {
-                        Toast.makeText(this@WorkspaceMemorySettingsActivity, "已保存 ${file.name}", Toast.LENGTH_SHORT).show()
-                    }
-                    .onFailure {
-                        Toast.makeText(this@WorkspaceMemorySettingsActivity, "保存失败: ${it.message}", Toast.LENGTH_SHORT).show()
-                    }
             }
         }
     }

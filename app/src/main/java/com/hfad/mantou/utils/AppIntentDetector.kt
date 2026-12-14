@@ -115,6 +115,19 @@ object AppIntentDetector {
         )
     }
 
+    internal fun isAgentConfigurationRequest(message: String): Boolean {
+        val lower = message.lowercase(Locale.ROOT)
+        return lower.containsAnyTerm(workspaceDocs) && lower.containsAnyTerm(workspaceFileVerbs)
+    }
+
+    internal fun isLinuxExecutionRequest(message: String): Boolean {
+        val lower = message.lowercase(Locale.ROOT)
+        return lower.containsAnyTerm(listOf("linux", "python", "shell")) &&
+            lower.containsAnyTerm(listOf("执行", "运行", "跑", "计算", "生成文件", "run", "execute")) &&
+            !lower.containsAnyTerm(nonGenerationContextWords + listOf("教程", "示例", "不要执行", "不要运行", "别运行", "don't run", "do not run")) &&
+            !requestsNewApp(message)
+    }
+
     private fun isAppGenerationByKeywords(
         message: String,
         hasGeneratedAppInSession: Boolean,

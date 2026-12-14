@@ -20,6 +20,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.hfad.mantou.utils.project.WebAppAcceptanceAssertionType
+import com.hfad.mantou.utils.project.checksPlainText
 import com.hfad.mantou.utils.project.WebAppAcceptanceContract
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -337,6 +338,15 @@ class GeneratedAppWebViewInspector(
                             reports += reopenReport.scopedToViewport(viewport.id, "acceptance-reopen:$criterionId")
                             casePassed = casePassed && reopenReport.passed
                         }
+                    }
+                    if (!casePassed && acceptanceContract?.criteria.orEmpty().any {
+                            it.id == criterionId && it.checksPlainText()
+                        }
+                    ) {
+                        additionalDiagnostics += testSuiteDiagnostic(
+                            code = "PLAIN_TEXT_REGRESSION_FAILED",
+                            message = "${viewport.id}/$criterionId: 用户内容未通过纯文本回归；检查输入、保存、重开与输出选择器"
+                        )
                     }
                     if (reportOnly) {
                         totalCases++
@@ -1419,9 +1429,9 @@ class GeneratedAppWebViewInspector(
             return WebInspectionParsers.injectRuntimeHarness(html, script)
         }
 
-        private val RUNTIME_HARNESS_SCRIPT = runtimeHarnessScript(null)
+        internal val RUNTIME_HARNESS_SCRIPT = runtimeHarnessScript(null)
 
-        private fun runtimeHarnessScript(initialStorageJson: String?): String = """
+        internal fun runtimeHarnessScript(initialStorageJson: String?): String = """
             (function () {
               if (window.$RUNTIME_HARNESS_MARKER) return;
               var state = { errors: [], nativeToolsMode: 'dry-run' };
@@ -1610,7 +1620,6 @@ class GeneratedAppWebViewInspector(
         private fun selfTestRunnerScript(testScript: String, resultPrefix: String): String {
             return """
                 (function () {
-                  var source = ${gson.toJson(testScript)};
                   var resultPrefix = ${gson.toJson(resultPrefix)};
                   function safeText(value) {
                     if (value == null) return null;
@@ -1644,7 +1653,10 @@ class GeneratedAppWebViewInspector(
                   }
                   var value;
                   try {
-                    value = (new Function('"use strict";\n' + source)).call(window);
+                    value = (function () {
+                      "use strict";
+                      $testScript
+                    }).call(window);
                   } catch (error) {
                     send({ passed: false, cases: [{ name: 'self-test-script', passed: false, message: error.message || String(error), details: error.stack || null }] });
                     return;

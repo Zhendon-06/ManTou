@@ -60,18 +60,94 @@ class StreamingApiServiceTest {
 
     @Test
     fun lengthTerminationReportsTruncationInsteadOfSuccess() = runBlocking {
+        ApiLogStore.clear()
+        val metrics = AtomicReference<StreamRequestMetrics>()
         val events = collectOpenAiSse(
             """
             data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}
 
+            data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":4096,"total_tokens":4196,"prompt_tokens_details":{"cached_tokens":60,"cache_write_tokens":25},"completion_tokens_details":{"reasoning_tokens":1024}}}
+
             data: [DONE]
 
             """.trimIndent(),
-            testRequest("test-model")
+            testRequest("test-model").copy(maxTokens = 4096, streamMetricsListener = metrics::set)
         )
         assertEquals("partial", events.filterIsInstance<StreamingApiService.StreamEvent.Content>().single().text)
         assertTrue(events.filterIsInstance<StreamingApiService.StreamEvent.Error>().single().message.contains("响应已截断"))
         assertFalse(events.any { it is StreamingApiService.StreamEvent.Done })
+        assertEquals(StreamRequestMetrics(4096, "length", 100, 4096, 4196, 1024, 60, 25), metrics.get())
+        val log = ApiLogStore.entries.value.single()
+        assertEquals(60.0, log.cacheHitPercent)
+        assertEquals(1024L, log.reasoningTokens)
+    }
+
+    @Test
+    fun openAiCacheHitsArePartOfTheReportedInputTotal() = runBlocking {
+        ApiLogStore.clear()
+        val tokenUsage = AtomicReference<ModelTokenUsage>()
+        collectOpenAiSse(
+            """
+            data: {"choices":[],"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":64,"cache_write_tokens":25},"completion_tokens":7,"total_tokens":107}}
+
+            data: [DONE]
+
+            """.trimIndent(),
+            testRequest("test-model").copy(tokenUsageListener = tokenUsage::set)
+        )
+
+        val log = ApiLogStore.entries.value.single()
+        assertEquals(64L, log.cachedInputTokens)
+        assertEquals(25L, log.cacheWriteInputTokens)
+        assertEquals(100L, log.inputTokens)
+        assertEquals(64.0, log.cacheHitPercent)
+        assertEquals(ModelTokenUsage(100, 7, 107, estimated = false), tokenUsage.get())
+    }
+
+    @Test
+    fun deepSeekCacheHitsArePartOfTheReportedInputTotal() = runBlocking {
+        ApiLogStore.clear()
+        val tokenUsage = AtomicReference<ModelTokenUsage>()
+        collectOpenAiSse(
+            """
+            data: {"choices":[],"usage":{"prompt_cache_hit_tokens":64,"prompt_cache_miss_tokens":36,"completion_tokens":7,"total_tokens":107}}
+
+            data: [DONE]
+
+            """.trimIndent(),
+            testRequest("test-model").copy(tokenUsageListener = tokenUsage::set)
+        )
+
+        val log = ApiLogStore.entries.value.single()
+        assertEquals(64L, log.cachedInputTokens)
+        assertNull(log.cacheWriteInputTokens)
+        assertEquals(100L, log.inputTokens)
+        assertEquals(ModelTokenUsage(100, 7, 107, estimated = false), tokenUsage.get())
+    }
+
+    @Test
+    fun anthropicInputIncludesCacheReadsAndWritesFromMessageStart() = runBlocking {
+        ApiLogStore.clear()
+        val tokenUsage = AtomicReference<ModelTokenUsage>()
+        collectOpenAiSse(
+            """
+            data: {"type":"message_start","message":{"usage":{"input_tokens":20,"cache_read_input_tokens":1000,"cache_creation_input_tokens":400,"output_tokens":1}}}
+
+            data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":12}}
+
+            data: {"type":"message_stop"}
+
+            """.trimIndent(),
+            testRequest("test-model").copy(tokenUsageListener = tokenUsage::set),
+            apiFormat = ProviderEntity.API_FORMAT_ANTHROPIC
+        )
+
+        val log = ApiLogStore.entries.value.single()
+        assertEquals(1000L, log.cachedInputTokens)
+        assertEquals(400L, log.cacheWriteInputTokens)
+        assertEquals(1420L, log.inputTokens)
+        assertEquals(100_000.0 / 1420, log.cacheHitPercent)
+        assertEquals(ModelTokenUsage(1420, 12, 1432, estimated = false), tokenUsage.get())
     }
 
     @Test

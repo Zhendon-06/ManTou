@@ -11,15 +11,14 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.provider.OpenableColumns
 import android.text.InputType
+import android.text.TextUtils
 import android.text.TextWatcher
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -39,6 +38,7 @@ import android.widget.TextView
 import android.widget.Toast
 import android.app.ActivityOptions
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -46,8 +46,8 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
-import androidx.core.widget.TextViewCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
@@ -77,6 +77,7 @@ import com.hfad.mantou.data.preferences.HarnessSettingsStore
 import com.hfad.mantou.data.preferences.VoiceInputModelStore
 import com.hfad.mantou.data.preferences.WallpaperStore
 import com.hfad.mantou.databinding.FragmentMainBinding
+import com.hfad.mantou.databinding.LayoutChatComposerEditorBinding
 import com.hfad.mantou.databinding.LayoutChatPageBinding
 import com.hfad.mantou.databinding.LayoutDesktopPageBinding
 import com.hfad.mantou.databinding.LayoutWorkspacePageBinding
@@ -87,9 +88,16 @@ import com.hfad.mantou.tool.impl.WebAppDeviceHost
 import com.hfad.mantou.tool.impl.CameraPhotoHost
 import com.hfad.mantou.utils.AgentWorkspace
 import com.hfad.mantou.utils.AutoContrastColor
+import com.hfad.mantou.utils.ChatInputAttachment
+import com.hfad.mantou.utils.ChatWorkspaceAttachments
 import com.hfad.mantou.utils.ContextTokenCounter
 import com.hfad.mantou.utils.DesktopAppScanner
 import com.hfad.mantou.utils.WorkspaceNode
+import com.hfad.mantou.utils.linux.AndroidLinuxWorkspace
+import com.hfad.mantou.utils.linux.LinuxProjectProjection
+import com.hfad.mantou.utils.linux.LinuxWorkspaceAttachment
+import com.hfad.mantou.utils.linux.LinuxWorkspaceDisk
+import com.hfad.mantou.utils.linux.requireSuccess
 import com.hfad.mantou.utils.harness.HarnessValidationProfile
 import com.hfad.mantou.utils.project.ConversationWorkspace
 import com.hfad.mantou.utils.project.WorkspaceResourceDocuments
@@ -100,10 +108,10 @@ import com.hfad.mantou.view.dialog.ManTouSheet
 import com.hfad.mantou.view.dialog.dialogField
 import com.hfad.mantou.view.dialog.dialogRipple
 import com.hfad.mantou.view.dialog.dialogShape
-import com.hfad.mantou.view.glass.LiquidGlass
 import com.hfad.mantou.view.markdown.MarkdownTextView
 import com.hfad.mantou.viewmodel.ChatViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -125,18 +133,22 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private val binding get() = _binding!!
     private var _chatBinding: LayoutChatPageBinding? = null
     private val chatBinding get() = _chatBinding!!
+    private var _editorBinding: LayoutChatComposerEditorBinding? = null
+    private val editorBinding get() = _editorBinding!!
     private var _workspaceBinding: LayoutWorkspacePageBinding? = null
     private val workspaceBinding get() = _workspaceBinding!!
     private var _desktopBinding: LayoutDesktopPageBinding? = null
     private val desktopBinding get() = _desktopBinding!!
     private var isInputActive = false
+    private lateinit var composerState: ChatComposerState
+    private var composerInMotion = false
+    private var openKeyboardAfterExpansion = false
     private var currentPagerPage = PAGE_CHAT
     private var pagerCallback: ViewPager2.OnPageChangeCallback? = null
     private lateinit var mainPager: ViewPager2
     private var topBarBaseHeight = 0
     private var inputContainerBasePaddingBottom = 0
     private var lastImeVisible = false
-    private var lastSystemBarBottomInset = 0
     private var lastAppliedBottomInset = Int.MIN_VALUE
     private var currentContextTokens = 0
     private var currentConsumedTokens = 0L
@@ -148,7 +160,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private var latestChatMessages: List<ChatMessage> = emptyList()
     private var latestChatMessagesSessionId: Long? = null
     private var isTaskRunning = false
-    private val selectedImageUris = mutableListOf<Uri>()
+    private val selectedAttachments = mutableListOf<ChatInputAttachment>()
     private var activeAppWebView: WebView? = null
     private lateinit var cameraPhotoHost: CameraPhotoHost
     private lateinit var webAppDeviceHost: WebAppDeviceHost
@@ -188,8 +200,40 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private var modelPickerDialog: ManTouSheet? = null
     private var drawerSearchQuery: String = ""
     private var showArchivedSessions: Boolean = false
-    private var adaptiveTextColor: Int = Color.rgb(32, 37, 53)
     private var pendingResourceWorkspace: String? = null
+    private var pendingWorkspaceExport: String? = null
+
+    private val workspaceExportPicker = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val path = pendingWorkspaceExport
+        pendingWorkspaceExport = null
+        val uri = result.data?.data
+        if (result.resultCode == android.app.Activity.RESULT_OK && path != null && uri != null) {
+            val context = requireContext().applicationContext
+            lifecycleScope.launch {
+                val exported = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val source = if (LinuxWorkspaceDisk.isPath(path)) {
+                            LinuxWorkspaceDisk.read(context, path).inputStream()
+                        } else {
+                            (exportableWorkspaceFile(context, path) ?: error("文件已移走或删除")).inputStream()
+                        }
+                        source.use { input ->
+                            checkNotNull(context.contentResolver.openOutputStream(uri, "w")).use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                    }
+                }
+                Toast.makeText(
+                    context,
+                    if (exported.isSuccess) "文件已导出" else "导出失败：${exported.exceptionOrNull()?.message.orEmpty()}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
 
     private val workspaceResourcePicker = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -207,10 +251,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         if (workspace != null && uri != null) importWorkspaceResourceFolder(workspace, uri)
     }
 
-    private val imagePickerLauncher = registerForActivityResult(
+    private val attachmentPicker = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        onImagesSelectedFromPicker(uris)
+        onAttachmentsSelected(uris)
     }
 
     private val takePictureLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
@@ -240,6 +284,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingResourceWorkspace = savedInstanceState?.getString(PENDING_RESOURCE_WORKSPACE)
+        pendingWorkspaceExport = savedInstanceState?.getString("pending_workspace_export")
         webAppDeviceHost = WebAppDeviceHost(requireActivity(), this, this)
         cameraPhotoHost = CameraPhotoHost(
             activity = requireActivity(),
@@ -252,6 +297,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(PENDING_RESOURCE_WORKSPACE, pendingResourceWorkspace)
+        outState.putString("pending_workspace_export", pendingWorkspaceExport)
     }
 
     override fun onCreateView(
@@ -260,6 +306,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     ): View {
         _binding = FragmentMainBinding.inflate(inflater, container, false)
         _chatBinding = LayoutChatPageBinding.inflate(inflater)
+        _editorBinding = LayoutChatComposerEditorBinding.inflate(inflater)
+        composerState = ChatComposerState()
         _workspaceBinding = LayoutWorkspacePageBinding.inflate(inflater)
         _desktopBinding = LayoutDesktopPageBinding.inflate(inflater)
         return binding.root
@@ -269,6 +317,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         super.onViewCreated(view, savedInstanceState)
 
         mainPager = obtainMainPager()
+        setupChatComposer()
         binding.topBar.bringToFront()
         setupAppBar()
         setupMainPager()
@@ -288,40 +337,36 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         // 初始化模型名称显示
         viewModel.refreshActiveModel()
 
-        chatBinding.etInput.setOnFocusChangeListener { _, hasFocus ->
+        editorBinding.etInput.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) {
                 enterInputActiveState()
             } else if (isInputActive) {
                 viewLifecycleOwner.lifecycleScope.launch {
                     delay(100)
-                    val currentChatBinding = _chatBinding ?: return@launch
-                    if (!currentChatBinding.etInput.hasFocus()) {
+                    val currentEditorBinding = _editorBinding ?: return@launch
+                    if (!currentEditorBinding.etInput.hasFocus()) {
                         switchToIdleState()
                     }
                 }
             }
         }
 
-        chatBinding.ivAdd.setOnClickListener {
-            openImagePicker()
+        editorBinding.ivAdd.setOnClickListener {
+            attachmentPicker.launch(arrayOf("*/*"))
         }
 
-        chatBinding.workspaceSelector.setOnClickListener {
-            showWorkspaceDirectoryPicker()
-        }
-
-        chatBinding.ivContextLimit.setOnClickListener {
+        editorBinding.ivContextLimit.setOnClickListener {
             showContextLimitDialog()
         }
 
-        chatBinding.ivModelPicker.setOnClickListener {
+        editorBinding.ivModelPicker.setOnClickListener {
             showModelPickerPanel()
         }
 
-        chatBinding.ivVoiceInput.setOnClickListener {
+        editorBinding.ivVoiceInput.setOnClickListener {
             onVoiceInputClicked()
         }
-        chatBinding.ivVoiceInput.setOnLongClickListener {
+        editorBinding.ivVoiceInput.setOnLongClickListener {
             if (isVoiceRecording || isVoiceTranscribing) {
                 Toast.makeText(requireContext(), "请先结束当前语音输入", Toast.LENGTH_SHORT).show()
             } else {
@@ -343,21 +388,21 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
 
         chatBinding.rvChat.setOnClickListener {
-            chatBinding.etInput.clearFocus()
+            editorBinding.etInput.clearFocus()
         }
 
         // 输入框点击：显示输入态
-        chatBinding.etInput.setOnClickListener {
+        editorBinding.etInput.setOnClickListener {
             switchToActiveState()
         }
 
         // 发送按钮点击：发送消息
-        chatBinding.ivSend.setOnClickListener {
+        editorBinding.ivSend.setOnClickListener {
             sendMessage()
         }
 
         // 输入框回车键监听：发送消息
-        chatBinding.etInput.setOnEditorActionListener { _, actionId, _ ->
+        editorBinding.etInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
                 sendMessage()
                 true
@@ -366,26 +411,24 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
         }
 
-        chatBinding.etInput.addTextChangedListener(object : TextWatcher {
+        editorBinding.etInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                updateCompactChatInput()
                 updateCurrentContextTokens()
             }
             override fun afterTextChanged(s: Editable?) = Unit
         })
-        renderSelectedImagePreviews()
+        renderSelectedAttachments()
         updateCurrentContextTokens()
         updateSendButtonState(false)
         updateVoiceInputButtonState()
         applyWallpaper()
 
-        LiquidGlass.refresh(binding.root)
-
         binding.root.post {
             if (_binding == null || !isAdded) return@post
             setupSessionRecyclerView()
             setupDrawerMenu()
-            LiquidGlass.refresh(binding.root)
         }
     }
 
@@ -420,6 +463,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun initInsets() {
+        lastImeVisible = false
         topBarBaseHeight = binding.topBar.layoutParams.height.takeIf { it > 0 } ?: dp(72)
         inputContainerBasePaddingBottom = chatBinding.inputContainer.paddingBottom
         updatePageTopScrollBoundaries(topBarBaseHeight)
@@ -481,24 +525,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun applyChatInsets(insets: WindowInsetsCompat) {
-        val systemBarsInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-        val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
         val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
-        val rawSystemBarBottomInset = systemBarsInsets.bottom
-        if (rawSystemBarBottomInset > 0) {
-            lastSystemBarBottomInset = rawSystemBarBottomInset
-        }
-        val systemBarBottomInset = if (rawSystemBarBottomInset > 0) {
-            rawSystemBarBottomInset
-        } else {
-            lastSystemBarBottomInset
-        }
-        val imeBottomInset = imeInsets.bottom
-        val bottomInset = if (imeVisible || imeBottomInset > systemBarBottomInset) {
-            (imeBottomInset - systemBarBottomInset).coerceAtLeast(systemBarBottomInset)
-        } else {
-            systemBarBottomInset
-        }
+        val bottomInset = insets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+        ).bottom
         val targetPaddingBottom = inputContainerBasePaddingBottom + bottomInset
 
         if (chatBinding.inputContainer.paddingBottom != targetPaddingBottom) {
@@ -506,11 +536,14 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
         updateChatListScrollBoundary()
 
-        if (imeVisible && (!lastImeVisible || lastAppliedBottomInset != bottomInset)) {
+        if (imeVisible && !composerState.compact && (!lastImeVisible || lastAppliedBottomInset != bottomInset)) {
             scrollChatToBottom()
         }
 
-        lastImeVisible = imeVisible
+        if (lastImeVisible != imeVisible) {
+            lastImeVisible = imeVisible
+            updateGreetingVisibility()
+        }
         lastAppliedBottomInset = bottomInset
     }
 
@@ -533,17 +566,18 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         if (!::chatAdapter.isInitialized) return
         val messageCount = chatAdapter.itemCount
         if (messageCount <= 0) return
-        chatBinding.rvChat.post {
+        val rvChat = _chatBinding?.rvChat ?: return
+        rvChat.post {
             scrollChatByRemainingDistanceToBottom()
-            chatBinding.rvChat.post {
+            rvChat.post {
                 scrollChatByRemainingDistanceToBottom()
             }
         }
     }
 
     private fun scrollChatByRemainingDistanceToBottom() {
-        if (isSelectingChatText()) return
-        val rvChat = chatBinding.rvChat
+        val rvChat = _chatBinding?.rvChat ?: return
+        if (isChatScrollActive || isSelectingChatText()) return
         val distanceToBottom = rvChat.computeVerticalScrollRange() -
                 rvChat.computeVerticalScrollOffset() -
                 rvChat.computeVerticalScrollExtent()
@@ -562,9 +596,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun renderChatMessages(messages: List<ChatMessage>) {
-        updateGreetingVisibility(
-            messages.isNotEmpty() || currentGenerateTaskState?.harnessEvents?.isNotEmpty() == true
-        )
+        updateGreetingVisibility()
         if (forceScrollToLatestMessage) {
             pendingMessagesWhileScrolling = null
         }
@@ -598,6 +630,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private fun buildDisplayMessages(messages: List<ChatMessage>): List<ChatMessage> {
         val taskState = currentGenerateTaskState ?: return messages
         if (taskState.sessionId != viewModel.currentSessionId.value) return messages
+        if (taskState.executionTurnId != null && messages.any { it.executionDetails?.turnId == taskState.executionTurnId }) {
+            return messages
+        }
         if (taskState.harnessEvents.isEmpty()) return messages
 
         val placeholderId = -taskState.sessionId.coerceAtLeast(1L)
@@ -667,9 +702,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private fun warmUpContextPromptCache() {
         val appContext = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
-            val prompt = withContext(Dispatchers.IO) {
-                AgentWorkspace.buildSystemPrompt(appContext)
-            }
+            val prompt = readWorkspace { AgentWorkspace.buildSystemPrompt(appContext) } ?: return@launch
             cachedChatSystemPrompt = prompt
             updateCurrentContextTokens()
         }
@@ -721,6 +754,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
 
             override fun onPageSelected(position: Int) {
                 currentPagerPage = position
+                _chatBinding?.ivGreeting?.isOnChatPage = position == PAGE_CHAT
                 updateAppBarAction(position)
                 if (position == PAGE_DESKTOP) {
                     refreshDesktopApps()
@@ -732,6 +766,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         mainPager.registerOnPageChangeCallback(pagerCallback!!)
         binding.appBarCapsule.post {
             currentPagerPage = mainPager.currentItem
+            _chatBinding?.ivGreeting?.isOnChatPage = currentPagerPage == PAGE_CHAT
             updateAppBarAction(currentPagerPage)
             updateAppBarTitleSlide(currentPagerPage, 0f)
         }
@@ -752,24 +787,31 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
 
     private fun refreshDesktopApps() {
         if (!::desktopAppAdapter.isInitialized) return
-        val items = DesktopAppScanner.loadDesktopApps(requireContext())
-        desktopAppAdapter.submit(items)
-        if (_desktopBinding != null) {
-            desktopBinding.tvDesktopEmpty.visibility =
-                if (items.isEmpty()) View.VISIBLE else View.GONE
+        val context = requireContext()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val items = readWorkspace {
+                if (AndroidLinuxWorkspace.isAvailable(context)) DesktopAppScanner.loadLinuxApps(context)
+                else withContext(Dispatchers.IO) { DesktopAppScanner.loadDesktopApps(context) }
+            } ?: return@launch
+            desktopAppAdapter.submit(items)
+            if (_desktopBinding != null) {
+                desktopBinding.tvDesktopEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+            }
         }
     }
 
     private fun openWebAppWithAnimation(htmlPath: String, sourceView: View) {
         val file = File(htmlPath)
-        if (!file.exists()) {
+        val context = requireContext()
+        val path = LinuxProjectProjection.toDiskPath(context, file) ?: htmlPath
+        if (!LinuxWorkspaceDisk.isPath(path) && !file.exists()) {
             Toast.makeText(requireContext(), "文件不存在", Toast.LENGTH_SHORT).show()
             refreshDesktopApps()
             return
         }
 
-        val intent = Intent(requireContext(), VirtualAppActivity::class.java).apply {
-            putExtra(VirtualAppActivity.EXTRA_HTML_PATH, file.absolutePath)
+        val intent = Intent(context, VirtualAppActivity::class.java).apply {
+            putExtra(VirtualAppActivity.EXTRA_HTML_PATH, path)
         }
         val options = ActivityOptions.makeScaleUpAnimation(
             sourceView,
@@ -782,10 +824,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun setupWorkspacePage() {
-        AgentWorkspace.ensureWorkspace(requireContext())
         workspaceFileAdapter = WorkspaceFileAdapter(
             onFileClick = { node -> handleWorkspaceFileClick(node) },
-            onFileLongClick = { node -> handleWorkspaceFileLongClick(node) }
+            onFileLongClick = { node -> handleWorkspaceFileLongClick(node) },
+            onLinuxActions = { node -> linuxWorkspaceActions().show(node) }
         )
         workspaceBinding.rvWorkspaceTree.apply {
             layoutManager = LinearLayoutManager(requireContext())
@@ -801,34 +843,53 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         val picker = SheetWorkspacePickerBinding.inflate(layoutInflater)
         val dialog = ManTouSheet(context, picker.root, expandedHeightFraction = 0.82f)
         val running = viewModel.currentSessionId.value in runningSessionIds
-        var path = viewModel.selectedWorkspace.value ?: ConversationWorkspace.ROOT_PATH
-        val adapter = WorkspaceFileAdapter(
+        var path = viewModel.selectedWorkspace.value ?: defaultWorkspacePath()
+        lateinit var adapter: WorkspaceFileAdapter
+        fun focusDirectory() {
+            var position = adapter.expandDirectory(path)
+            while (position < 0 && LinuxWorkspaceDisk.isPath(path) && path != LinuxWorkspaceDisk.ROOT) {
+                path = path.substringBeforeLast('/')
+                position = adapter.expandDirectory(path)
+            }
+            picker.tvDirectoryPath.text = path
+            adapter.selectFile(path)
+            if (position >= 0) picker.rvDirectoryTree.scrollToPosition(position)
+        }
+        fun reloadTree() {
+            viewLifecycleOwner.lifecycleScope.launch {
+                if (adapter.itemCount == 0 && LinuxWorkspaceDisk.isPath(path)) {
+                    picker.tvDirectoryPath.text = "正在准备 Linux 工作区…"
+                }
+                val nodes = readWorkspace { loadWorkspaceNodes(context) }
+                if (nodes == null) {
+                    picker.tvDirectoryPath.text = "无法打开工作区"
+                    return@launch
+                }
+                adapter.submitNodes(nodes)
+                focusDirectory()
+            }
+        }
+        adapter = WorkspaceFileAdapter(
             onFileClick = ::handleWorkspaceFileClick,
+            onFileLongClick = ::handleWorkspaceFileLongClick,
             onDirectoryClick = { node ->
                 path = node.displayPath
                 picker.tvDirectoryPath.text = path
-                (picker.rvDirectoryTree.adapter as WorkspaceFileAdapter).selectFile(path)
+                adapter.selectFile(path)
+            },
+            onLinuxActions = { node ->
+                linuxWorkspaceActions { relocation ->
+                    path = relocatedWorkspacePath(path, relocation)
+                    if (dialog.isShowing) reloadTree()
+                }.show(node)
             }
         )
         picker.rvDirectoryTree.layoutManager = LinearLayoutManager(context)
         picker.rvDirectoryTree.adapter = adapter
         adapter.updateTextColor(ContextCompat.getColor(context, R.color.mt_text_primary))
-        fun focusDirectory() {
-            picker.tvDirectoryPath.text = path
-            adapter.selectFile(path)
-            val position = adapter.expandDirectory(path)
-            if (position >= 0) picker.rvDirectoryTree.scrollToPosition(position)
-        }
-        fun reloadTree() {
-            viewLifecycleOwner.lifecycleScope.launch {
-                val nodes = withContext(Dispatchers.IO) { AgentWorkspace.loadWorkspaceTree(context) }
-                adapter.submitNodes(nodes)
-                focusDirectory()
-            }
-        }
         picker.btnUseDirectory.isEnabled = !running
         picker.btnUseDirectory.setOnClickListener {
-            if (runCatching { workspaces.directory(path) }.isSuccess) {
+            if (LinuxWorkspaceDisk.isPath(path) || runCatching { workspaces.directory(path) }.isSuccess) {
                 viewModel.selectWorkspace(path)
                 dialog.dismiss()
             } else {
@@ -884,12 +945,22 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             content = nameInput,
             secondary = Action("取消"),
             primary = Action("创建", dismissOnClick = false) { dialog ->
-                runCatching { workspaces.create(parentPath, nameInput.text.toString()) }
-                    .onSuccess { path ->
+                val name = nameInput.text.toString().trim()
+                viewLifecycleOwner.lifecycleScope.launch {
+                    runCatching {
+                        if (LinuxWorkspaceDisk.isPath(parentPath)) {
+                            val path = LinuxWorkspaceDisk.childPath(parentPath, name)
+                            LinuxWorkspaceDisk.request(context, "create", path, mapOf("directory" to true))
+                                .requireSuccess()
+                            path
+                        } else {
+                            withContext(Dispatchers.IO) { workspaces.create(parentPath, name) }
+                        }
+                    }.onSuccess { path ->
                         onCreated(path)
                         dialog.dismiss()
-                    }
-                    .onFailure { dialog.showFieldError(it.message ?: "无法创建工作区") }
+                    }.onFailure { dialog.showFieldError(it.message ?: "无法创建工作区") }
+                }
             }
         ).show()
     }
@@ -905,8 +976,14 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                         val name = queryDisplayName(uri, context)
                         val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(resolver.getType(uri))
                         val fileName = if ('.' !in name && extension != null) "$name.$extension" else name
-                        workspaces.importResource(workspace, fileName) {
-                            resolver.openInputStream(uri) ?: error("无法读取“$fileName”")
+                        if (LinuxWorkspaceDisk.isPath(workspace)) {
+                            val path = LinuxWorkspaceDisk.resolve(workspace, "assets/workspace/$fileName")
+                            val bytes = checkNotNull(resolver.openInputStream(uri)).use(LinuxWorkspaceDisk::readBounded)
+                            LinuxWorkspaceDisk.put(context, path, bytes)
+                        } else {
+                            workspaces.importResource(workspace, fileName) {
+                                resolver.openInputStream(uri) ?: error("无法读取“$fileName”")
+                            }
                         }
                     }
                 }
@@ -930,7 +1007,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val folder = WorkspaceResourceDocuments(context.contentResolver, uri).readFolder()
-                    ConversationWorkspace(context.filesDir).importResourceFolder(workspace, folder)
+                    if (LinuxWorkspaceDisk.isPath(workspace)) {
+                        LinuxWorkspaceDisk.importFolder(context, workspace, folder)
+                    } else ConversationWorkspace(context.filesDir).importResourceFolder(workspace, folder)
                 }
             }
             val message = result.fold(
@@ -948,6 +1027,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun handleWorkspaceFileClick(node: WorkspaceNode) {
+        if (LinuxWorkspaceDisk.isPath(node.displayPath)) {
+            startActivity(LinuxWorkspaceFileActivity.intentFor(requireContext(), node.displayPath))
+            return
+        }
         val file = node.absolutePath?.let(::File) ?: return
         if (!file.exists()) {
             Toast.makeText(requireContext(), "文件不存在", Toast.LENGTH_SHORT).show()
@@ -971,7 +1054,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
             WorkspaceFileOpenMode.TEXT -> openTextFileEditor(file)
             WorkspaceFileOpenMode.IMAGE -> showWorkspaceImage(file)
-            WorkspaceFileOpenMode.UNSUPPORTED -> showUnsupportedWorkspaceFile(file)
+            WorkspaceFileOpenMode.PDF, WorkspaceFileOpenMode.UNSUPPORTED -> openExternalWorkspaceFile(file)
         }
     }
 
@@ -1008,9 +1091,21 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
     }
 
-    private fun showUnsupportedWorkspaceFile(file: File) {
-        val typeName = file.extension.ifBlank { "该" }
-        Toast.makeText(requireContext(), "暂不支持打开 $typeName 类型文件", Toast.LENGTH_SHORT).show()
+    private fun openExternalWorkspaceFile(file: File) {
+        val activity = requireActivity()
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val opened = openWorkspaceFileExternally(activity, file.name) { target ->
+                    withContext(Dispatchers.IO) { file.copyTo(target) }
+                }
+                if (!opened) Toast.makeText(activity, R.string.workspace_file_no_external_app, Toast.LENGTH_SHORT).show()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val message = activity.getString(R.string.workspace_file_external_error, error.message.orEmpty())
+                Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun openTextFileEditor(file: File) {
@@ -1019,6 +1114,13 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 Toast.makeText(requireContext(), "读取失败: ${it.message}", Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            showWorkspaceTextEditor(file.name, content) { text ->
+                withContext(Dispatchers.IO) { file.writeText(text) }
+            }
+        }
+    }
+
+    private fun showWorkspaceTextEditor(name: String, content: String, save: suspend (String) -> Unit) {
             val context = requireContext()
             val editor = context.dialogField(
                 hint = "文件内容",
@@ -1033,7 +1135,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
             ManTouDialog(
                 context,
-                title = file.name,
+                title = name,
                 content = editor,
                 wide = true,
                 secondary = Action("取消"),
@@ -1042,7 +1144,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                     val text = editor.text.toString()
                     button.isEnabled = false
                     viewLifecycleOwner.lifecycleScope.launch {
-                        val saveResult = withContext(Dispatchers.IO) { runCatching { file.writeText(text) } }
+                        val saveResult = runCatching { save(text) }
                         button.isEnabled = true
                         saveResult.onSuccess {
                             Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
@@ -1054,7 +1156,22 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                     }
                 }
             ).show()
+    }
+
+    private fun linuxWorkspaceActions(onChanged: (Pair<String, String?>?) -> Unit = {}): LinuxWorkspaceActions =
+        LinuxWorkspaceActions(requireContext(), viewLifecycleOwner.lifecycleScope, ::launchWorkspaceExport) { relocation ->
+            viewModel.selectedWorkspace.value?.let { selected ->
+                val path = relocatedWorkspacePath(selected, relocation)
+                if (path != selected) viewModel.selectWorkspace(path)
+            }
+            refreshWorkspaceTree()
+            onChanged(relocation)
         }
+
+    private fun relocatedWorkspacePath(path: String, relocation: Pair<String, String?>?): String {
+        val (source, target) = relocation ?: return path
+        if (path != source && !path.startsWith("$source/")) return path
+        return target?.plus(path.removePrefix(source)) ?: source.substringBeforeLast('/')
     }
 
     private fun handleWorkspaceFileLongClick(node: WorkspaceNode): Boolean {
@@ -1062,7 +1179,11 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         val resourceWorkspace = node.displayPath.takeIf { resourceMarker in it }
             ?.substringBeforeLast(resourceMarker)
         if (resourceWorkspace == null && !WorkspaceFileOpenPolicy.isGeneratedAppPath(node.displayPath)) {
-            return false
+            val file = exportableWorkspaceFile(requireContext(), node.displayPath) ?: return false
+            showActionMenu(listOf(Option("导出文件", icon = R.drawable.ic_file_outline) {
+                launchWorkspaceExport(node.displayPath, file.name)
+            }))
+            return true
         }
         val file = node.absolutePath?.let(::File) ?: return false
         if (!file.exists()) {
@@ -1090,14 +1211,36 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         return true
     }
 
-    private fun showRenameWorkspaceFileDialog(file: File) {
+    private fun launchWorkspaceExport(path: String, name: String) {
+        pendingWorkspaceExport = path
+        workspaceExportPicker.launch(workspaceFileExportIntent(name))
+    }
+
+    private fun exportableWorkspaceFile(context: Context, path: String): File? {
+        val workspaces = ConversationWorkspace(context.filesDir)
+        val root = workspaces.linuxDirectory(path.substringBeforeLast('/')) ?: return null
+        return runCatching { workspaces.linuxFile(root, path.substringAfterLast('/')) }
+            .getOrNull()?.takeIf(File::isFile)
+    }
+
+    private fun showRenameWorkspaceFileDialog(file: File) = showRenameWorkspaceFileDialog(file.name) { name ->
+        withContext(Dispatchers.IO) {
+            val target = File(file.parentFile, name)
+            check(!target.exists()) { "已存在同名文件" }
+            check(file.renameTo(target)) { "改名失败" }
+        }
+    }
+
+    private fun showRenameWorkspaceFileDialog(fileName: String, rename: suspend (String) -> Unit) {
         val context = requireContext()
+        val nameWithoutExtension = File(fileName).nameWithoutExtension
+        val extension = File(fileName).extension
         val editor = context.dialogField(
             hint = "文件名",
-            value = file.name,
+            value = fileName,
             input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         ).apply {
-            setSelection(0, file.nameWithoutExtension.length.coerceAtMost(file.name.length))
+            setSelection(0, nameWithoutExtension.length)
         }
         ManTouDialog(
             context,
@@ -1105,24 +1248,21 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             content = editor,
             secondary = Action("取消"),
             primary = Action("保存", dismissOnClick = false) { dialog ->
-                val newName = normalizeWorkspaceFileName(editor.text.toString(), file.extension)
+                val newName = normalizeWorkspaceFileName(editor.text.toString(), extension)
                 if (newName == null) {
                     dialog.showFieldError("文件名不能为空")
                     return@Action
                 }
-                if (newName == file.name) {
+                if (newName == fileName) {
                     dialog.dismiss()
                     return@Action
                 }
-                val target = File(file.parentFile, newName)
-                when {
-                    target.exists() -> dialog.showFieldError("已存在同名文件")
-                    file.renameTo(target) -> {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    runCatching { rename(newName) }.onSuccess {
                         Toast.makeText(context, "已改名", Toast.LENGTH_SHORT).show()
                         refreshWorkspaceTree()
                         dialog.dismiss()
-                    }
-                    else -> dialog.showFieldError("改名失败")
+                    }.onFailure { dialog.showFieldError(it.message ?: "改名失败") }
                 }
             }
         ).show()
@@ -1142,16 +1282,24 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             ?: sanitized
     }
 
-    private fun confirmDeleteWorkspaceFile(file: File, delete: () -> Boolean = file::delete) {
+    private fun confirmDeleteWorkspaceFile(file: File, delete: () -> Boolean = file::delete) =
+        confirmDeleteWorkspaceFile(file.name) {
+            withContext(Dispatchers.IO) { check(delete()) { "删除失败" } }
+        }
+
+    private fun confirmDeleteWorkspaceFile(fileName: String, delete: suspend () -> Unit) {
+        val context = requireContext()
         ManTouDialog(
-            requireContext(),
+            context,
             title = "删除文件",
-            message = "确定要删除「${file.name}」吗？",
+            message = "确定要删除「$fileName」吗？",
             secondary = Action("取消"),
             primary = Action("删除", destructive = true) {
-                val deleted = runCatching(delete).getOrDefault(false)
-                Toast.makeText(requireContext(), if (deleted) "已删除" else "删除失败", Toast.LENGTH_SHORT).show()
-                refreshWorkspaceTree()
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val result = runCatching { delete() }
+                    Toast.makeText(context, result.exceptionOrNull()?.message ?: "已删除", Toast.LENGTH_SHORT).show()
+                    refreshWorkspaceTree()
+                }
             }
         ).show()
     }
@@ -1196,8 +1344,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun updateAppBarTabTint(selectedPage: Int) {
-        val selectedTint = ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.mt_on_primary))
-        val idleTint = ColorStateList.valueOf(ColorUtils.setAlphaComponent(adaptiveTextColor, 190))
+        val selectedTint = ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.mt_primary_dark))
+        val idleTint = ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.mt_dialog_secondary))
 
         binding.ivDesktopTab.imageTintList = if (selectedPage == PAGE_DESKTOP) selectedTint else idleTint
         binding.ivChatTab.imageTintList = if (selectedPage == PAGE_CHAT) selectedTint else idleTint
@@ -1217,9 +1365,35 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
 
     private fun refreshWorkspaceTree() {
         if (::workspaceFileAdapter.isInitialized) {
-            workspaceFileAdapter.submitNodes(AgentWorkspace.loadWorkspaceTree(requireContext()))
+            val context = requireContext()
+            viewLifecycleOwner.lifecycleScope.launch {
+                if (workspaceFileAdapter.itemCount == 0 && AndroidLinuxWorkspace.isAvailable(context)) {
+                    workspaceBinding.tvWorkspacePath.text = "正在准备 Linux 工作区…"
+                }
+                val nodes = readWorkspace { loadWorkspaceNodes(context) }
+                workspaceBinding.tvWorkspacePath.text = if (nodes != null) defaultWorkspacePath() else "无法打开工作区"
+                if (nodes != null) workspaceFileAdapter.submitNodes(nodes)
+            }
         }
     }
+
+    private suspend fun <T> readWorkspace(read: suspend () -> T): T? =
+        try {
+            read()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            android.util.Log.w("MainFragment", "Unable to read workspace", error)
+            null
+        }
+
+    private fun defaultWorkspacePath(): String =
+        if (AndroidLinuxWorkspace.isAvailable(requireContext())) LinuxWorkspaceDisk.ROOT
+        else ConversationWorkspace.ROOT_PATH
+
+    private suspend fun loadWorkspaceNodes(context: Context): List<WorkspaceNode> =
+        if (AndroidLinuxWorkspace.isAvailable(context)) LinuxWorkspaceDisk.tree(context)
+        else withContext(Dispatchers.IO) { AgentWorkspace.loadWorkspaceTree(context) }
 
     private fun applyWallpaper() {
         val wallpaperUri = WallpaperStore.getWallpaperUri(requireContext())
@@ -1229,7 +1403,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
         val wallpaperBackground = binding.wallpaperBackground
         wallpaperBackground.visibility = View.VISIBLE
-        if (!wallpaperBackground.showWallpaper(wallpaperUri) && wallpaperUri != null) {
+        val usesCustomWallpaper = wallpaperBackground.showWallpaper(wallpaperUri)
+        if (!usesCustomWallpaper && wallpaperUri != null) {
             WallpaperStore.clearWallpaper(requireContext())
             Toast.makeText(requireContext(), "壁纸读取失败，已恢复默认壁纸", Toast.LENGTH_SHORT).show()
         }
@@ -1255,17 +1430,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         chatBinding.root.setBackgroundColor(Color.TRANSPARENT)
         workspaceBinding.root.setBackgroundColor(Color.TRANSPARENT)
         desktopBinding.root.setBackgroundColor(Color.TRANSPARENT)
-        updateNewChatAppearance()
         dispatchAutoTextColor(appearanceSettings, analysis)
-    }
-
-    private fun updateNewChatAppearance() {
-        binding.newChat.tag = "glass:circle"
-        binding.newChat.setBackgroundColor(Color.TRANSPARENT)
-        binding.newChat.imageTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(requireContext(), R.color.input_action_blue)
-        )
-        LiquidGlass.refresh(binding.root)
     }
 
     private fun dispatchAutoTextColor(
@@ -1274,7 +1439,6 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     ) {
         val autoColor = analysis.textColor
         val effective = if (settings.hasFixedTextColor) settings.chatTextColor else autoColor
-        adaptiveTextColor = effective
         if (::chatAdapter.isInitialized) {
             chatAdapter.updateAutoTextColor(autoColor)
         }
@@ -1293,23 +1457,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
 
     private fun applyAdaptiveForeground(color: Int) {
         val secondaryColor = ColorUtils.setAlphaComponent(color, 184)
-        chatBinding.etInput.setTextColor(color)
-        chatBinding.etInput.setHintTextColor(secondaryColor)
-        chatBinding.tvActiveModel.setTextColor(color)
-        chatBinding.ivAdd.imageTintList = ColorStateList.valueOf(color)
-        chatBinding.ivContextLimit.setForegroundColor(color)
-        updateVoiceInputButtonState()
         chatBinding.tvGreeting.setTextColor(color)
-        chatBinding.chipStartTask.setTextColor(color)
-        chatBinding.chipLongTermMemory.setTextColor(color)
-        chatBinding.tvConversationWorkspace.setTextColor(color)
-        chatBinding.ivConversationWorkspace.imageTintList = ColorStateList.valueOf(secondaryColor)
-        chatBinding.ivConversationWorkspaceChevron.imageTintList = ColorStateList.valueOf(secondaryColor)
         desktopBinding.tvDesktopEmpty.setTextColor(secondaryColor)
-        workspaceBinding.tvWorkspacePath.setTextColor(color)
-        workspaceBinding.ivWorkspacePathIcon.imageTintList = ColorStateList.valueOf(secondaryColor)
-        binding.ivMenu.imageTintList = ColorStateList.valueOf(secondaryColor)
-        updateAppBarTabTint(currentPagerPage)
     }
 
     private fun applySystemBarContrast(statusBarColor: Int, navigationBarColor: Int) {
@@ -1369,8 +1518,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private fun createNewSession() {
         viewLifecycleOwner.lifecycleScope.launch {
             if (!viewModel.createEmptySession()) return@launch
-            chatBinding.etInput.text?.clear()
-            clearSelectedImages()
+            editorBinding.etInput.text?.clear()
+            clearSelectedAttachments()
             Toast.makeText(requireContext(), "已创建新会话", Toast.LENGTH_SHORT).show()
         }
     }
@@ -1509,7 +1658,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun showSelectableMessageText(message: ChatMessage) {
-        val text = message.content
+        val text = if (message.role == ChatMessage.ROLE_ASSISTANT) {
+            LinuxWorkspaceAttachment.splitMessage(message.content).text
+        } else message.content
         if (text.isEmpty()) {
             Toast.makeText(requireContext(), "没有可复制的文本", Toast.LENGTH_SHORT).show()
             return
@@ -1611,9 +1762,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private fun setupChatRecyclerView() {
         chatAdapter = ChatAdapter(
             deviceHost = webAppDeviceHost,
-            onDataChanged = { itemCount ->
-                updateGreetingVisibility(itemCount > 0)
-            },
+            onDataChanged = { updateGreetingVisibility() },
             onFullscreenClick = { htmlPath ->
                 val intent = Intent(requireContext(), VirtualAppActivity::class.java).apply {
                     putExtra(VirtualAppActivity.EXTRA_HTML_PATH, htmlPath)
@@ -1640,6 +1789,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                     super.onScrollStateChanged(recyclerView, newState)
                     isChatScrollActive = newState != RecyclerView.SCROLL_STATE_IDLE
+                    if (newState == RecyclerView.SCROLL_STATE_DRAGGING && chatAdapter.itemCount > 0) {
+                        setChatComposerCompact(true)
+                    }
                     if (!isChatScrollActive) {
                         pendingMessagesWhileScrolling?.let { pendingMessages ->
                             pendingMessagesWhileScrolling = null
@@ -1654,18 +1806,22 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         chatBinding.inputContainer.addOnLayoutChangeListener {
             _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top == oldBottom - oldTop) return@addOnLayoutChangeListener
-            val shouldKeepLatestMessageVisible = shouldFollowNewMessages()
+            val shouldKeepLatestMessageVisible = !composerInMotion && !isChatScrollActive && shouldFollowNewMessages()
             updateChatListScrollBoundary()
             if (shouldKeepLatestMessageVisible) scrollChatToBottom()
         }
         chatAdapter.updateAppearance(AppearanceSettingsStore.getSettings(requireContext()))
     }
 
-    private fun updateGreetingVisibility(hasMessages: Boolean) {
-        val targetVisibility = if (hasMessages) View.GONE else View.VISIBLE
-        if (chatBinding.flGreeting.visibility == targetVisibility) return
-        chatBinding.flGreeting.visibility = targetVisibility
-        LiquidGlass.refresh(binding.root)
+    private fun updateGreetingVisibility() {
+        val greeting = _chatBinding?.flGreeting ?: return
+        val hasChatContent = latestChatMessages.isNotEmpty() ||
+            currentGenerateTaskState?.harnessEvents?.isNotEmpty() == true ||
+            (::chatAdapter.isInitialized && chatAdapter.itemCount > 0)
+        val targetVisibility = if (lastImeVisible || isTaskRunning || hasChatContent) View.GONE else View.VISIBLE
+        if (greeting.visibility != targetVisibility) {
+            greeting.visibility = targetVisibility
+        }
     }
 
     /**
@@ -1711,8 +1867,6 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             if (::sessionAdapter.isInitialized) {
                 sessionAdapter.setRunningSessionIds(sessionIds)
             }
-            val currentSessionId = viewModel.currentSessionId.value
-            updateSendButtonState(currentSessionId != null && currentSessionId in sessionIds)
         }
 
         viewModel.isGeneratingApp.observe(viewLifecycleOwner) { isGeneratingApp ->
@@ -1736,6 +1890,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
         }
 
+        viewModel.workspaceAttachmentsSaved.observe(viewLifecycleOwner) {
+            refreshWorkspaceTree()
+        }
+
         // 观察当前会话 ID
         viewModel.currentSessionId.observe(viewLifecycleOwner) { sessionId ->
             pendingMessagesWhileScrolling = null
@@ -1744,7 +1902,6 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 latestChatMessages = emptyList()
                 latestChatMessagesSessionId = sessionId
             }
-            updateSendButtonState(sessionId != null && sessionId in runningSessionIds)
             renderGenerateTaskState(sessionId?.let(generateTaskStates::get))
             if (::chatAdapter.isInitialized) {
                 renderChatMessages(latestChatMessages)
@@ -1753,15 +1910,18 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
 
         viewModel.selectedWorkspace.observe(viewLifecycleOwner) { path ->
-            chatBinding.tvConversationWorkspace.text =
-                "工作区 · ${path?.substringAfterLast('/') ?: "根目录"}"
-            chatBinding.workspaceSelector.contentDescription = path ?: ConversationWorkspace.ROOT_PATH
+            val displayPath = path ?: defaultWorkspacePath()
+            composerState.workspaceLabel =
+                if (displayPath == LinuxWorkspaceDisk.ROOT) "Linux 工作区"
+                else "工作区 · ${path?.substringAfterLast('/') ?: "根目录"}"
+            composerState.workspacePath = displayPath
         }
 
         // 观察当前活跃模型名称
         viewModel.activeModelName.observe(viewLifecycleOwner) { modelName ->
             val name = modelName?.takeIf { it.isNotBlank() }
-            chatBinding.etInput.hint = if (name == null) "请先配置模型" else "输入消息"
+            editorBinding.etInput.hint = if (name == null) "请先配置模型" else "输入消息"
+            updateCompactChatInput()
             renderActiveModel(name)
             val providerId = ActiveModelStore.getActiveProviderId(requireContext())
             if (providerId != null && name != null) {
@@ -1871,35 +2031,35 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         return dialog
     }
 
-    private fun openImagePicker() {
-        imagePickerLauncher.launch(arrayOf("image/*"))
-    }
-
     private fun fillInputWithAppPrompt() {
         val prompt = "生成一个应用："
-        chatBinding.etInput.setText(prompt)
-        chatBinding.etInput.setSelection(prompt.length)
+        editorBinding.etInput.setText(prompt)
+        editorBinding.etInput.setSelection(prompt.length)
         switchToActiveState()
     }
 
     private fun fillInputWithMemoryPrompt() {
         val prompt = "请记住："
-        chatBinding.etInput.setText(prompt)
-        chatBinding.etInput.setSelection(prompt.length)
+        editorBinding.etInput.setText(prompt)
+        editorBinding.etInput.setSelection(prompt.length)
         switchToActiveState()
     }
 
-    private fun onImagesSelectedFromPicker(uris: List<Uri>) {
+    private fun onAttachmentsSelected(uris: List<Uri>) {
         if (uris.isEmpty()) return
 
-        uris.forEach { uri ->
-            persistReadPermission(uri)
-            if (selectedImageUris.none { it == uri }) {
-                selectedImageUris.add(uri)
+        val context = requireContext()
+        uris.forEach(::persistReadPermission)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val attachments = withContext(Dispatchers.IO) {
+                uris.distinct().map { ChatWorkspaceAttachments.describe(context, it) }
             }
+            selectedAttachments += attachments.filter { attachment ->
+                selectedAttachments.none { it.uri == attachment.uri }
+            }
+            renderSelectedAttachments()
+            updateCurrentContextTokens()
         }
-        renderSelectedImagePreviews()
-        updateCurrentContextTokens()
     }
 
     private fun persistReadPermission(uri: Uri) {
@@ -1911,44 +2071,57 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
     }
 
-    private fun renderSelectedImagePreviews() {
-        val imageStrip = chatBinding.selectedImageStrip
+    private fun renderSelectedAttachments() {
+        val strip = editorBinding.selectedImageStrip
         val loader = Glide.with(this)
-        for (index in 0 until imageStrip.childCount) {
-            val thumbnail = (imageStrip.getChildAt(index) as FrameLayout).getChildAt(0) as ImageView
-            loader.clear(thumbnail)
+        for (index in 0 until strip.childCount) {
+            val thumbnail = (strip.getChildAt(index) as FrameLayout).getChildAt(0)
+            if (thumbnail is ImageView) loader.clear(thumbnail)
         }
-        imageStrip.removeAllViews()
-        chatBinding.selectedImageScroll.visibility =
-            if (selectedImageUris.isEmpty()) View.GONE else View.VISIBLE
+        strip.removeAllViews()
+        editorBinding.selectedImageScroll.isVisible = selectedAttachments.isNotEmpty()
 
         val context = requireContext()
-        selectedImageUris.forEachIndexed { index, uri ->
+        selectedAttachments.forEachIndexed { index, attachment ->
             val card = FrameLayout(context).apply {
                 background = context.dialogShape(R.color.mt_dialog_control, 14)
                 clipToOutline = true
             }
-            val thumbnail = ImageView(context).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = "预览第 ${index + 1} 张图片"
-                isFocusable = true
-                setOnClickListener { showImagePreview(uri, queryDisplayName(uri)) }
+            val preview = if (attachment.isImage) {
+                ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    contentDescription = "预览 ${attachment.displayName}"
+                    isFocusable = true
+                    setOnClickListener { showImagePreview(attachment.uri, attachment.displayName) }
+                    loader.load(attachment.uri).centerCrop().error(R.drawable.ic_input_image).into(this)
+                }
+            } else {
+                TextView(context).apply {
+                    text = attachment.displayName
+                    textSize = 12f
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER_VERTICAL
+                    setTextColor(context.getColor(R.color.mt_text_primary))
+                    setPaddingRelative(dp(10), 0, dp(28), 0)
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_file_outline, 0, 0, 0)
+                    compoundDrawablePadding = dp(6)
+                }
             }
-            card.addView(thumbnail, FrameLayout.LayoutParams(
+            card.addView(preview, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             ))
             val remove = ImageButton(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(0xCC202535.toInt())
-                }
+                background = context.dialogRipple(R.color.mt_surface, 50)
+                elevation = dp(2).toFloat()
                 setImageResource(R.drawable.ic_dialog_close)
+                imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.mt_text_primary))
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 setPadding(dp(4), dp(4), dp(4), dp(4))
-                contentDescription = "移除第 ${index + 1} 张图片"
+                contentDescription = "移除 ${attachment.displayName}"
                 setOnClickListener {
-                    selectedImageUris.remove(uri)
-                    renderSelectedImagePreviews()
+                    selectedAttachments.remove(attachment)
+                    renderSelectedAttachments()
                     updateCurrentContextTokens()
                 }
             }
@@ -1956,30 +2129,29 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 topMargin = dp(4)
                 marginEnd = dp(4)
             })
-            imageStrip.addView(card, LinearLayout.LayoutParams(dp(64), dp(64)).apply {
-                if (index < selectedImageUris.lastIndex) marginEnd = dp(8)
+            strip.addView(card, LinearLayout.LayoutParams(dp(if (attachment.isImage) 64 else 144), dp(64)).apply {
+                if (index < selectedAttachments.lastIndex) marginEnd = dp(8)
             })
-            loader.load(uri).centerCrop().error(R.drawable.ic_input_image).into(thumbnail)
         }
     }
 
-    private fun clearSelectedImages() {
-        selectedImageUris.clear()
-        renderSelectedImagePreviews()
+    private fun clearSelectedAttachments() {
+        selectedAttachments.clear()
+        renderSelectedAttachments()
         updateCurrentContextTokens()
     }
 
     private fun renderActiveModel(modelName: String?, providerName: String = "") {
-        chatBinding.tvActiveModel.text = modelName ?: "选择模型"
-        chatBinding.ivActiveModelIcon.setImageResource(chatModelIcon(modelName.orEmpty(), providerName))
-        chatBinding.ivModelPicker.contentDescription =
+        editorBinding.tvActiveModel.text = modelName ?: "选择模型"
+        editorBinding.ivActiveModelIcon.setImageResource(chatModelIcon(modelName.orEmpty(), providerName))
+        editorBinding.ivModelPicker.contentDescription =
             modelName?.let { "选择模型，当前模型 $it" } ?: "选择模型"
     }
 
     private fun showModelPickerPanel() {
         if (modelPickerDialog?.isShowing == true) return
         hideKeyboard()
-        chatBinding.etInput.clearFocus()
+        editorBinding.etInput.clearFocus()
 
         val context = requireContext()
         val picker = ChatModelPicker(
@@ -2155,11 +2327,11 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun appendVoiceTextToInput(text: String) {
-        val current = chatBinding.etInput.text?.toString().orEmpty()
+        val current = editorBinding.etInput.text?.toString().orEmpty()
         val separator = if (current.isBlank() || current.endsWith("\n") || current.endsWith(" ")) "" else " "
         val next = current + separator + text.trim()
-        chatBinding.etInput.setText(next)
-        chatBinding.etInput.setSelection(chatBinding.etInput.text?.length ?: 0)
+        editorBinding.etInput.setText(next)
+        editorBinding.etInput.setSelection(editorBinding.etInput.text?.length ?: 0)
         updateCurrentContextTokens()
     }
 
@@ -2180,7 +2352,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun updateVoiceInputButtonState() {
-        val button = chatBinding.ivVoiceInput
+        val button = editorBinding.ivVoiceInput
         when {
             isVoiceRecording -> {
                 button.isEnabled = true
@@ -2197,7 +2369,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             else -> {
                 button.isEnabled = true
                 button.alpha = 1f
-                button.imageTintList = ColorStateList.valueOf(adaptiveTextColor)
+                button.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(button.context, R.color.mt_text_primary))
                 button.contentDescription = "语音输入"
             }
         }
@@ -2212,13 +2384,23 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         var currentLimit = ContextLimitStore.getTokenLimit(requireContext())
         lateinit var saveLimitAction: (Int, Boolean) -> Unit
 
+        val sheet = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusableInTouchMode = true
+        }
+        val header = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), 0)
+        }
+        sheet.addView(header)
+
         val scroll = ScrollView(requireContext()).apply {
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_NEVER
         }
         val container = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(10), dp(20), dp(22))
+            setPadding(dp(20), dp(20), dp(20), dp(22))
         }
         scroll.addView(
             container,
@@ -2227,8 +2409,13 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
+        sheet.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ))
 
-        container.addView(
+        header.addView(
             TextView(requireContext()).apply {
                 text = "上下文控制"
                 textSize = 20f
@@ -2238,7 +2425,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
         )
 
-        container.addView(
+        header.addView(
             TextView(requireContext()).apply {
                 text = "当前上下文是下一次请求的预计占用；累计消耗会叠加本会话的每次模型请求。"
                 textSize = 14f
@@ -2253,32 +2440,43 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
         )
 
-        container.addView(divider(), LinearLayout.LayoutParams(
+        header.addView(divider(), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(1)
         ).apply {
-            topMargin = dp(26)
-            bottomMargin = dp(20)
+            topMargin = dp(18)
         })
 
-        val statsRow = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val statsCard = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
             background = context.dialogShape(R.color.mt_dialog_control, 14)
-            setPadding(dp(4), dp(14), dp(4), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         val currentValue = createStatValue(formatNumber(currentContextTokens), Color.rgb(45, 52, 68))
         val consumedValue = createStatValue(formatConsumedTokens(), Color.rgb(190, 112, 46))
         val targetValue = createStatValue(formatNumber(currentLimit), Color.rgb(58, 132, 226))
         val percentValue = createStatValue(formatPercent(currentContextTokens, currentLimit), Color.rgb(65, 145, 126))
-        statsRow.addView(createStatColumn("当前上下文", currentValue), statColumnParams())
-        statsRow.addView(verticalDivider())
-        statsRow.addView(createStatColumn("累计消耗", consumedValue), statColumnParams())
-        statsRow.addView(verticalDivider())
-        statsRow.addView(createStatColumn("目标阈值", targetValue), statColumnParams())
-        statsRow.addView(verticalDivider())
-        statsRow.addView(createStatColumn("占用比例", percentValue), statColumnParams())
-        container.addView(statsRow)
+        statsCard.addView(createStatRow(
+            createStatColumn("当前上下文", currentValue),
+            createStatColumn("累计消耗", consumedValue)
+        ))
+        statsCard.addView(divider(), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(1)
+        ).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(8)
+        })
+        statsCard.addView(createStatRow(
+            createStatColumn("目标阈值", targetValue),
+            createStatColumn("占用比例", percentValue)
+        ))
+        container.addView(statsCard)
+        container.addView(buildChatOutputLimitRow(), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(12)
+        })
         container.addView(buildValidationStrategyRow(), LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
@@ -2483,14 +2681,50 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         })
         refreshSheet(currentLimit)
 
-        return scroll
+        return sheet
+    }
+
+    private fun buildChatOutputLimitRow(): View {
+        val context = requireContext()
+        return buildContextControlRow({ "单次回复上限 · ${formatNumber(ContextLimitStore.getChatOutputLimit(context))} Token" }) { refresh ->
+            val current = ContextLimitStore.getChatOutputLimit(context)
+            ManTouDialog(
+                context,
+                title = "单次回复上限",
+                message = "适用于普通聊天。常用 16,384，长文可选 32,768。模型或服务可能有更低的上限。",
+                options = ContextLimitStore.CHAT_OUTPUT_OPTIONS.map { limit ->
+                    Option("${formatNumber(limit)} Token", checked = current == limit) {
+                        ContextLimitStore.setChatOutputLimit(context, limit)
+                        refresh()
+                    }
+                }
+            ).show()
+        }
     }
 
     private fun buildValidationStrategyRow(): View {
         val context = requireContext()
+        return buildContextControlRow({ "验收策略 · ${HarnessSettingsStore.validation(context).label}" }) { refresh ->
+            val current = HarnessSettingsStore.validation(context)
+            ManTouDialog(
+                context,
+                title = "验收策略",
+                message = "设置新任务的验收设备范围和页面自测要求。",
+                options = HarnessValidationProfile.entries.map { option ->
+                    Option(option.label, option.description, checked = current == option) {
+                        HarnessSettingsStore.setValidation(context, option)
+                        refresh()
+                    }
+                }
+            ).show()
+        }
+    }
+
+    private fun buildContextControlRow(label: () -> String, open: (refresh: () -> Unit) -> Unit): View {
+        val context = requireContext()
         return TextView(context).apply {
             fun updateLabel() {
-                text = "验收策略 · ${HarnessSettingsStore.validation(context).label}"
+                text = label()
             }
 
             updateLabel()
@@ -2504,20 +2738,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             compoundDrawablePadding = dp(8)
             background = context.dialogRipple(R.color.mt_dialog_control, 14)
             isFocusable = true
-            setOnClickListener {
-                val current = HarnessSettingsStore.validation(context)
-                ManTouDialog(
-                    context,
-                    title = "验收策略",
-                    message = "设置新任务的验收设备范围和页面自测要求。",
-                    options = HarnessValidationProfile.entries.map { option ->
-                        Option(option.label, option.description, checked = current == option) {
-                            HarnessSettingsStore.setValidation(context, option)
-                            updateLabel()
-                        }
-                    }
-                ).show()
-            }
+            setOnClickListener { open(::updateLabel) }
         }
     }
 
@@ -2525,8 +2746,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         val sourceMessages = messages ?: viewModel.messages.value.orEmpty()
         currentContextTokens = ContextTokenCounter.estimateChatMessages(
             messages = sourceMessages,
-            draftText = chatBinding.etInput.text?.toString().orEmpty(),
-            selectedImageCount = selectedImageUris.size,
+            draftText = editorBinding.etInput.text?.toString().orEmpty(),
+            selectedImageCount = selectedAttachments.count { it.isImage },
             systemPrompt = cachedChatSystemPrompt
         )
         updateContextProgressIndicator()
@@ -2535,10 +2756,20 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private fun updateContextProgressIndicator() {
         val limit = ContextLimitStore.getTokenLimit(requireContext())
         val fraction = if (limit <= 0) 0f else currentContextTokens.toFloat() / limit.toFloat()
-        chatBinding.ivContextLimit.setProgressFraction(fraction)
-        chatBinding.ivContextLimit.contentDescription =
+        editorBinding.ivContextLimit.setProgressFraction(fraction)
+        editorBinding.ivContextLimit.contentDescription =
             "上下文控制，预计占用 ${formatNumber(currentContextTokens)} / ${formatNumber(limit)}，" +
                 "本会话累计消耗 ${formatConsumedTokens()} token"
+    }
+
+    private fun createStatRow(first: View, second: View): LinearLayout {
+        return LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(first, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(verticalDivider())
+            addView(second, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
     }
 
     private fun createStatColumn(label: String, valueView: TextView): LinearLayout {
@@ -2550,7 +2781,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.rgb(122, 133, 153))
-                setSingleLine(true)
+                gravity = Gravity.CENTER
             })
             addView(valueView, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2568,20 +2799,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(color)
             includeFontPadding = false
-            setSingleLine(true)
             gravity = Gravity.CENTER
-            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-                this,
-                12,
-                22,
-                1,
-                TypedValue.COMPLEX_UNIT_SP
-            )
         }
-    }
-
-    private fun statColumnParams(): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
 
     private fun divider(): View {
@@ -2643,14 +2862,75 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             ?: "已选择图片"
     }
 
-    /**
-     * 切换到输入态
-     */
-    private fun switchToActiveState() {
-        isInputActive = true
-        if (!chatBinding.etInput.hasFocus()) {
-            chatBinding.etInput.requestFocus()
+    private fun setupChatComposer() {
+        val editor = editorBinding.root
+        composerState.showShell = AndroidLinuxWorkspace.isAvailable(requireContext())
+        updateCompactChatInput()
+        chatBinding.inputContainer.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        chatBinding.inputContainer.setContent {
+            ChatComposer(
+                state = composerState,
+                nativeEditor = editor,
+                onWorkspace = ::showWorkspaceDirectoryPicker,
+                onShell = {
+                    val directory = viewModel.selectedWorkspace.value?.takeIf(LinuxWorkspaceDisk::isPath)
+                        ?: LinuxWorkspaceDisk.ROOT
+                    startActivity(LinuxShellActivity.intentFor(requireContext(), directory))
+                },
+                onEdit = ::switchToActiveState,
+                onMotionFinished = ::onComposerMotionFinished
+            )
         }
+    }
+
+    private fun setChatComposerCompact(compact: Boolean) {
+        if (composerState.compact == compact) return
+        composerInMotion = true
+        composerState.compact = compact
+        if (compact) {
+            openKeyboardAfterExpansion = false
+            switchToIdleState()
+        }
+        val editor = editorBinding.root
+        editor.descendantFocusability = if (compact) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        editor.importantForAccessibility = if (compact) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+
+    private fun updateCompactChatInput() {
+        val input = editorBinding.etInput
+        val draft = input.text.toString()
+        composerState.hasDraft = draft.isNotBlank()
+        composerState.inputPreview = draft.takeIf { it.isNotBlank() } ?: input.hint.toString()
+    }
+
+    private fun onComposerMotionFinished(compact: Boolean) {
+        if (composerState.compact != compact) return
+        composerInMotion = false
+        if (!compact && openKeyboardAfterExpansion) {
+            openKeyboardAfterExpansion = false
+            val input = _editorBinding?.etInput ?: return
+            input.post {
+                if (_editorBinding?.etInput === input && !composerState.compact &&
+                    input.hasWindowFocus() && currentPagerPage == PAGE_CHAT
+                ) focusComposerInput()
+            }
+        }
+    }
+
+    private fun switchToActiveState() {
+        if (composerState.compact) {
+            openKeyboardAfterExpansion = true
+            setChatComposerCompact(false)
+        } else if (!openKeyboardAfterExpansion) {
+            focusComposerInput()
+        }
+    }
+
+    private fun focusComposerInput() {
+        isInputActive = true
+        val input = editorBinding.etInput
+        if (!input.hasFocus()) input.requestFocus()
         showKeyboard()
     }
 
@@ -2666,14 +2946,14 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         isInputActive = false
         hideKeyboard()
 
-        chatBinding.etInput.clearFocus()
+        editorBinding.etInput.clearFocus()
     }
 
     /**
      * 显示键盘
      */
     private fun showKeyboard() {
-        chatBinding.etInput.let {
+        editorBinding.etInput.let {
             val imm = ContextCompat.getSystemService(
                 requireContext(),
                 InputMethodManager::class.java
@@ -2686,7 +2966,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
      * 隐藏键盘
      */
     private fun hideKeyboard() {
-        chatBinding.etInput.let {
+        editorBinding.etInput.let {
             val imm = ContextCompat.getSystemService(
                 requireContext(),
                 InputMethodManager::class.java
@@ -2697,15 +2977,15 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
 
     private fun updateSendButtonState(taskRunning: Boolean) {
         isTaskRunning = taskRunning
-        val backgroundColor = Color.rgb(44, 131, 216)
         val iconRes = if (taskRunning) R.drawable.ic_composer_stop else R.drawable.ic_send_up
+        val iconColor = if (taskRunning) R.color.mt_dialog_danger else R.color.input_action_blue
 
-        chatBinding.ivSend.isEnabled = true
-        chatBinding.ivSend.isClickable = true
-        chatBinding.ivSend.backgroundTintList = ColorStateList.valueOf(backgroundColor)
-        chatBinding.ivSend.setImageResource(iconRes)
-        chatBinding.ivSend.imageTintList = ColorStateList.valueOf(Color.WHITE)
-        chatBinding.ivSend.contentDescription = if (taskRunning) "停止请求" else "发送"
+        editorBinding.ivSend.isEnabled = true
+        editorBinding.ivSend.isClickable = true
+        editorBinding.ivSend.setImageResource(iconRes)
+        editorBinding.ivSend.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(requireContext(), iconColor))
+        editorBinding.ivSend.contentDescription = if (taskRunning) "停止请求" else "发送"
+        updateGreetingVisibility()
     }
 
     /**
@@ -2716,29 +2996,24 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             viewModel.stopStreaming()
             return
         }
-        val text = chatBinding.etInput.text?.toString()?.trim() ?: ""
-        val imageUris = selectedImageUris.toList()
+        val text = editorBinding.etInput.text?.toString()?.trim() ?: ""
+        val attachments = selectedAttachments.toList()
         
         // 检查是否有内容
-        if (text.isEmpty() && imageUris.isEmpty()) {
+        if (text.isEmpty() && attachments.isEmpty()) {
             Toast.makeText(requireContext(), "请输入消息内容", Toast.LENGTH_SHORT).show()
             return
         }
         updateSendButtonState(true)
         forceScrollToLatestMessage = true
 
-        val firstImagePath = imageUris.firstOrNull()?.toString()
-
-        // 清空输入框和图片选择
-        chatBinding.etInput.text?.clear()
-        clearSelectedImages()
+        editorBinding.etInput.text?.clear()
+        clearSelectedAttachments()
         hideKeyboard()
 
-        // 通过 ViewModel 发送消息（支持多图）
         viewModel.sendMessage(
-            content = text.ifEmpty { if (imageUris.isNotEmpty()) "请帮我分析这张图片" else "" },
-            imagePath = firstImagePath,
-            imageUris = imageUris
+            content = text.ifEmpty { if (attachments.all { it.isImage }) "请帮我分析这张图片" else "" },
+            attachments = attachments
         )
     }
 
@@ -2759,6 +3034,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     override fun onDestroyView() {
+        isInputActive = false
+        composerInMotion = false
+        openKeyboardAfterExpansion = false
         modelPickerDialog?.dismiss()
         modelPickerDialog = null
         actionMenuDialog?.dismiss()
@@ -2777,6 +3055,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         pagerCallback = null
         _workspaceBinding = null
         _chatBinding = null
+        _editorBinding = null
         _desktopBinding = null
         _binding = null
     }

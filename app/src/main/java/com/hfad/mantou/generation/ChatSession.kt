@@ -6,6 +6,7 @@ import com.hfad.mantou.data.ChatMessage
 import com.hfad.mantou.data.GenerateTaskState
 import com.hfad.mantou.data.SessionTokenUsage
 import com.hfad.mantou.data.database.ChatSessionEntity
+import com.hfad.mantou.utils.ChatInputAttachment
 import kotlinx.coroutines.flow.Flow
 
 interface ChatSession {
@@ -23,11 +24,17 @@ interface ChatSession {
     val activeModelName: LiveData<String?>
     val noModelConfigured: LiveData<Boolean>
     val currentSessionTokenUsage: LiveData<SessionTokenUsage>
+    val workspaceAttachmentsSaved: LiveData<Unit>
     fun refreshActiveModel()
     suspend fun createEmptySession(): Boolean
     fun switchToSession(sessionId: Long)
     fun selectWorkspace(name: String?)
-    fun sendMessage(content: String, imagePath: String? = null, imageUris: List<Uri>? = null)
+    fun sendMessage(
+        content: String,
+        imagePath: String? = null,
+        imageUris: List<Uri>? = null,
+        attachments: List<ChatInputAttachment> = emptyList()
+    )
     fun stopStreaming()
     fun deleteSession(sessionId: Long)
     fun setSessionArchived(sessionId: Long, isArchived: Boolean)

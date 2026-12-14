@@ -53,6 +53,32 @@
         <item name="cornerSizeBottomRight">0dp</item>
     </style>
 
+    <style name="Widget.ManTou.Capsule" parent="">
+        <item name="android:background">@drawable/bg_capsule</item>
+        <item name="android:elevation">4dp</item>
+        <item name="android:outlineAmbientShadowColor">@color/mt_capsule_shadow</item>
+        <item name="android:outlineSpotShadowColor">@color/mt_capsule_shadow</item>
+    </style>
+
+    <style name="Widget.ManTou.Capsule.Small" parent="Widget.ManTou.Capsule">
+        <item name="android:elevation">2dp</item>
+    </style>
+
+    <style name="Widget.ManTou.CapsuleButton" parent="Widget.Material3.Button">
+        <item name="android:elevation">4dp</item>
+        <item name="android:outlineAmbientShadowColor">@color/mt_capsule_shadow</item>
+        <item name="android:outlineSpotShadowColor">@color/mt_capsule_shadow</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:textColor">@color/mt_capsule_button_text</item>
+        <item name="backgroundTint">@color/mt_surface</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.ManTou.Capsule</item>
+    </style>
+
+    <style name="ShapeAppearance.ManTou.Capsule" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+
     <style name="Widget.ManTou.SheetButton" parent="Widget.Material3.Button">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>

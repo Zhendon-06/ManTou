@@ -110,6 +110,7 @@ object StreamingApiService {
             private var disconnectionReported = false
 
             override fun onFailure(call: Call, e: IOException) {
+                tokenUsage.reportMetrics()
                 val timeoutFailure = isTimeoutFailure(e)
                 if (call.isCanceled() && !timeoutFailure) {
                     markStreamCanceled()
@@ -141,6 +142,9 @@ object StreamingApiService {
             }
 
             override fun onResponse(call: Call, response: Response) {
+                val payload = response.request.tag(ChatHttpRequest.ChatBody::class.java)?.json
+                (payload?.get("max_completion_tokens") ?: payload?.get("max_tokens"))
+                    ?.asInt?.let { tokenUsage.outputLimit = it }
                 if (!response.isSuccessful) {
                     try {
                         val errBody = runCatching {
@@ -162,6 +166,7 @@ object StreamingApiService {
                             diagnosticId = trace?.id,
                             upstreamRequestId = upstreamRequestId
                         )
+                        tokenUsage.reportMetrics()
                         trySendBlocking(
                             StreamEvent.Error(
                                 message = message,
@@ -182,11 +187,23 @@ object StreamingApiService {
                 streamStarted = true
                 trySendBlocking(StreamEvent.Start)
 
+                var lengthError: StreamEvent.Error? = null
                 try {
                     response.body?.charStream()?.buffered()?.useLines { lines ->
                         lines.forEach { line ->
                             for (rawEvent in onEachLine(line)) {
                                 val event = rawEvent.withDiagnosticId(trace?.id)
+                                if (lengthError != null) {
+                                    if (event is StreamEvent.Done) return@useLines
+                                    continue
+                                }
+                                // OpenAI can send its usage footer after the length finish reason.
+                                if (event is StreamEvent.Error && event.finishReason == "length" &&
+                                    payload?.has("stream_options") == true
+                                ) {
+                                    lengthError = event
+                                    continue
+                                }
                                 if (event is StreamEvent.Done) {
                                     sawDone = true
                                 }
@@ -200,6 +217,9 @@ object StreamingApiService {
                                         bodyPreview = event.bodyPreview
                                     )
                                 }
+                                if (event is StreamEvent.Done || event is StreamEvent.Error) {
+                                    tokenUsage.reportMetrics()
+                                }
                                 trySendBlocking(event)
                                 if (event is StreamEvent.Done || event is StreamEvent.Error) {
                                     return@useLines
@@ -209,22 +229,33 @@ object StreamingApiService {
                     }
                 } catch (e: IOException) {
                     val timeoutFailure = isTimeoutFailure(e)
-                    if (call.isCanceled() && !timeoutFailure) {
-                        markStreamCanceled()
-                    } else {
-                        disconnectionReported = true
-                        val message = buildNetworkFailureMessage(e, streamStarted)
-                        markStreamFailed(message)
-                        trySendBlocking(
-                            StreamEvent.Disconnected(
-                                message = message,
-                                diagnosticId = trace?.id
+                    // Keep an upstream length stop even if reading the optional usage footer fails.
+                    if (lengthError == null) {
+                        if (call.isCanceled() && !timeoutFailure) {
+                            markStreamCanceled()
+                        } else {
+                            disconnectionReported = true
+                            val message = buildNetworkFailureMessage(e, streamStarted)
+                            markStreamFailed(message)
+                            tokenUsage.reportMetrics()
+                            trySendBlocking(
+                                StreamEvent.Disconnected(
+                                    message = message,
+                                    diagnosticId = trace?.id
+                                )
                             )
-                        )
+                        }
                     }
                 } finally {
                     response.close()
+                    lengthError?.let { error ->
+                        disconnectionReported = true
+                        markStreamFailed(error.message, error.retryable, error.upstreamRequestId, error.bodyPreview)
+                    }
+                    tokenUsage.reportMetrics()
                     tokenUsage.reportIfConsumed(streamStarted)
+                    recordStreamUsage()
+                    lengthError?.let { trySendBlocking(it) }
                     if (sawDone) {
                         markStreamCompleted()
                     } else if (call.isCanceled()) {
@@ -240,6 +271,24 @@ object StreamingApiService {
                         )
                     }
                     close()
+                }
+            }
+
+            private fun recordStreamUsage() {
+                val requestTrace = trace ?: return
+                val input = tokenUsage.totalInputTokens()
+                if (input == null && tokenUsage.providerOutputTokens == null &&
+                    tokenUsage.providerReasoningTokens == null && tokenUsage.providerCachedInputTokens == null &&
+                    tokenUsage.providerCacheWriteInputTokens == null
+                ) return
+                ApiLogStore.update(requestTrace.id) { entry ->
+                    entry.copy(
+                        inputTokens = input,
+                        outputTokens = tokenUsage.providerOutputTokens,
+                        reasoningTokens = tokenUsage.providerReasoningTokens,
+                        cachedInputTokens = tokenUsage.providerCachedInputTokens,
+                        cacheWriteInputTokens = tokenUsage.providerCacheWriteInputTokens
+                    )
                 }
             }
 
@@ -381,10 +430,19 @@ object StreamingApiService {
                 ?.takeIf { it.isJsonObject }
                 ?.asJsonObject
                 ?.let { usage ->
+                    val promptDetails = usage.objectValue("prompt_tokens_details") ?: usage.objectValue("input_tokens_details")
+                    val cached = promptDetails?.longValue("cached_tokens")
+                        ?: usage.longValue("prompt_cache_hit_tokens")
                     tokenUsage.updateProviderUsage(
-                        inputTokens = usage.longValue("prompt_tokens", "input_tokens"),
+                        inputTokens = usage.longValue("prompt_tokens", "input_tokens")
+                            ?: usage.longValue("prompt_cache_miss_tokens")?.let { missed ->
+                                cached?.let { it + missed }
+                            },
                         outputTokens = usage.longValue("completion_tokens", "output_tokens"),
-                        totalTokens = usage.longValue("total_tokens")
+                        totalTokens = usage.longValue("total_tokens"),
+                        reasoningTokens = usage.objectValue("completion_tokens_details")?.longValue("reasoning_tokens"),
+                        cachedInputTokens = cached,
+                        cacheWriteInputTokens = promptDetails?.longValue("cache_write_tokens")
                     )
                 }
             obj.getAsJsonObject("error")?.let { error ->
@@ -407,6 +465,7 @@ object StreamingApiService {
                 delta?.get("content")?.takeUnless { it.isJsonNull }?.asString
                     ?.takeIf { it.isNotEmpty() }?.let { add(StreamEvent.Content(it)) }
                 val reason = choice.get("finish_reason")?.takeUnless { it.isJsonNull }?.asString
+                if (reason != null) tokenUsage.finishReason = reason
                 if (reason == "length" || reason == "content_filter") {
                     add(StreamEvent.Error(
                         message = if (reason == "length") "模型输出达到长度上限，响应已截断，请增加输出预算或缩小任务"
@@ -434,26 +493,15 @@ object StreamingApiService {
                 "message_start" -> {
                     obj.getAsJsonObject("message")
                         ?.getAsJsonObject("usage")
-                        ?.let { usage ->
-                            tokenUsage.updateProviderUsage(
-                                inputTokens = usage.longValue("input_tokens"),
-                                outputTokens = usage.longValue("output_tokens"),
-                                totalTokens = null
-                            )
-                        }
+                        ?.let(tokenUsage::updateAnthropicUsage)
                     null
                 }
 
                 "message_delta" -> {
-                    obj.getAsJsonObject("usage")?.let { usage ->
-                        tokenUsage.updateProviderUsage(
-                            inputTokens = usage.longValue("input_tokens"),
-                            outputTokens = usage.longValue("output_tokens"),
-                            totalTokens = null
-                        )
-                    }
+                    obj.getAsJsonObject("usage")?.let(tokenUsage::updateAnthropicUsage)
                     val reason = obj.getAsJsonObject("delta")?.get("stop_reason")
                         ?.takeUnless { it.isJsonNull }?.asString
+                    if (reason != null) tokenUsage.finishReason = reason
                     if (reason == "max_tokens") {
                         StreamEvent.Error("模型输出达到长度上限，响应已截断，请增加输出预算或缩小任务", finishReason = reason)
                     } else null
@@ -494,14 +542,26 @@ object StreamingApiService {
 
     private class RequestTokenUsageTracker(request: ChatRequest) {
         private val listener = request.tokenUsageListener
+        private val metricsListener = request.streamMetricsListener
+        private val metricsReported = AtomicBoolean(false)
+        var outputLimit = request.maxTokens
+        var finishReason: String? = null
         private val estimatedInputTokens = ContextTokenCounter
             .estimateApiMessages(request.messages)
             .toLong()
         private var outputCharacterCount = 0
         private val reported = AtomicBoolean(false)
         private var providerInputTokens: Long? = null
-        private var providerOutputTokens: Long? = null
+        var providerOutputTokens: Long? = null
+            private set
         private var providerTotalTokens: Long? = null
+        var providerReasoningTokens: Long? = null
+            private set
+        var providerCachedInputTokens: Long? = null
+            private set
+        var providerCacheWriteInputTokens: Long? = null
+            private set
+        private var providerInputExcludesCache = false
 
         fun record(event: StreamEvent) {
             when (event) {
@@ -520,7 +580,10 @@ object StreamingApiService {
         fun updateProviderUsage(
             inputTokens: Long?,
             outputTokens: Long?,
-            totalTokens: Long?
+            totalTokens: Long?,
+            reasoningTokens: Long? = null,
+            cachedInputTokens: Long? = null,
+            cacheWriteInputTokens: Long? = null
         ) {
             inputTokens?.takeIf { it >= 0 }?.let { value ->
                 providerInputTokens = maxOf(providerInputTokens ?: 0L, value)
@@ -531,6 +594,52 @@ object StreamingApiService {
             totalTokens?.takeIf { it >= 0 }?.let { value ->
                 providerTotalTokens = maxOf(providerTotalTokens ?: 0L, value)
             }
+            reasoningTokens?.takeIf { it >= 0 }?.let { value ->
+                providerReasoningTokens = maxOf(providerReasoningTokens ?: 0L, value)
+            }
+            cachedInputTokens?.takeIf { it >= 0 }?.let { value ->
+                providerCachedInputTokens = maxOf(providerCachedInputTokens ?: 0L, value)
+            }
+            cacheWriteInputTokens?.takeIf { it >= 0 }?.let { value ->
+                providerCacheWriteInputTokens = maxOf(providerCacheWriteInputTokens ?: 0L, value)
+            }
+        }
+
+        fun updateAnthropicUsage(usage: JsonObject) {
+            providerInputExcludesCache = true
+            updateProviderUsage(
+                inputTokens = usage.longValue("input_tokens"),
+                outputTokens = usage.longValue("output_tokens"),
+                totalTokens = null,
+                cachedInputTokens = usage.longValue("cache_read_input_tokens"),
+                cacheWriteInputTokens = usage.longValue("cache_creation_input_tokens")
+            )
+        }
+
+        fun totalInputTokens(): Long? = providerInputTokens?.let { input ->
+            if (providerInputExcludesCache) {
+                input + (providerCachedInputTokens ?: 0L) + (providerCacheWriteInputTokens ?: 0L)
+            } else input
+        }
+
+        fun reportMetrics() {
+            val callback = metricsListener ?: return
+            if (!metricsReported.compareAndSet(false, true)) return
+            val inputTokens = totalInputTokens()
+            runCatching {
+                callback(StreamRequestMetrics(
+                    outputLimit = outputLimit,
+                    finishReason = finishReason,
+                    inputTokens = inputTokens,
+                    outputTokens = providerOutputTokens,
+                    totalTokens = providerTotalTokens ?: inputTokens?.let { input ->
+                        providerOutputTokens?.let { output -> input + output }
+                    },
+                    reasoningTokens = providerReasoningTokens,
+                    cachedInputTokens = providerCachedInputTokens,
+                    cacheWriteInputTokens = providerCacheWriteInputTokens
+                ))
+            }
         }
 
         fun reportIfConsumed(streamStarted: Boolean) {
@@ -539,7 +648,7 @@ object StreamingApiService {
             val estimatedOutputTokens = ContextTokenCounter
                 .estimateTextLength(outputCharacterCount)
                 .toLong()
-            val inputTokens = providerInputTokens ?: estimatedInputTokens
+            val inputTokens = totalInputTokens() ?: estimatedInputTokens
             val outputTokens = providerOutputTokens ?: estimatedOutputTokens
             val providerTotal = providerTotalTokens
             val totalTokens = providerTotal ?: (inputTokens + outputTokens)
@@ -558,6 +667,9 @@ object StreamingApiService {
             }
         }
     }
+
+    private fun JsonObject.objectValue(name: String): JsonObject? =
+        get(name)?.takeIf { it.isJsonObject }?.asJsonObject
 
     private fun JsonObject.longValue(vararg names: String): Long? {
         names.forEach { name ->

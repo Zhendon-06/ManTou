@@ -5,7 +5,8 @@ import java.util.concurrent.atomic.AtomicLong
 data class ApiDiagnosticContext(
     val runId: String? = null,
     val operation: String? = null,
-    val iteration: Int? = null
+    val iteration: Int? = null,
+    val targetPath: String? = null
 )
 
 data class ApiRequestTrace(

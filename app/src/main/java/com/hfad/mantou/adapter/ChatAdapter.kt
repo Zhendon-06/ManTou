@@ -14,6 +14,7 @@ import android.webkit.WebView
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -26,14 +27,17 @@ import com.hfad.mantou.R
 import com.hfad.mantou.data.ChatMessage
 import com.hfad.mantou.data.preferences.AppearanceSettingsStore
 import com.hfad.mantou.databinding.ItemChatAssistantBinding
+import com.hfad.mantou.databinding.ItemChatArtifactBinding
 import com.hfad.mantou.databinding.ItemChatLoadingBinding
 import com.hfad.mantou.databinding.ItemChatUserBinding
 import com.hfad.mantou.tool.impl.WebAppDeviceHost
 import com.hfad.mantou.utils.MantouWebViewRuntime
 import com.hfad.mantou.utils.WebProjectContentServer
+import com.hfad.mantou.utils.linux.LinuxWorkspaceAttachment
 import com.hfad.mantou.utils.project.WebAppProjectResolver
 import com.hfad.mantou.utils.project.WebAppProjectSnapshotKind
 import com.hfad.mantou.view.dialog.ImagePreviewDialog
+import com.hfad.mantou.view.LinuxWorkspaceFileActivity
 import com.hfad.mantou.view.markdown.MarkdownTextView
 import java.io.File
 
@@ -57,6 +61,8 @@ internal class ChatAdapter(
     private var appearanceSettings = AppearanceSettingsStore.Settings()
     private var autoTextColor: Int = Color.BLACK
     private val harnessActivityRenderer = HarnessActivityRenderer()
+    private val expandedExecutionRows = mutableMapOf<Long, MutableSet<Long>>()
+    private val collapsedExecutionGroups = mutableMapOf<Long, MutableSet<Long>>()
 
     init {
         setHasStableIds(true)
@@ -81,7 +87,7 @@ internal class ChatAdapter(
         val message = getItem(position)
         return when {
             message.generateTaskState != null -> VIEW_TYPE_HARNESS
-            message.isStreaming && message.content.isBlank() -> VIEW_TYPE_LOADING
+            message.isStreaming && message.content.isBlank() && message.executionDetails == null -> VIEW_TYPE_LOADING
             message.role == ChatMessage.ROLE_USER -> VIEW_TYPE_USER
             else -> VIEW_TYPE_ASSISTANT
         }
@@ -217,6 +223,8 @@ internal class ChatAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
         private var appWebView: WebView? = null
         private var statusAnimatorSet: AnimatorSet? = null
+        private var artifactPaths = emptyList<String>()
+        private val executionRenderer = ChatExecutionRenderer(binding, expandedExecutionRows, collapsedExecutionGroups)
 
         init {
             binding.root.setOnLongClickListener {
@@ -230,9 +238,10 @@ internal class ChatAdapter(
 
         fun bind(message: ChatMessage) {
             binding.tvAssistantStatus.setTextColor(effectiveMutedColor)
-            bindMarkdown(binding.tvMessage, message.content, effectiveTextColor)
+            bindResponse(message.content)
             bindImage(binding.ivImage, message.imagePath)
             bindStatus(message)
+            bindExecution(message)
 
             val previewReady = message.appHtmlPath
                 ?.takeIf(String::isNotBlank)
@@ -256,6 +265,7 @@ internal class ChatAdapter(
                         projectRoot = snapshot.contentRoot,
                         entryFile = snapshot.entryFile,
                         projectId = snapshot.manifest.projectId,
+                        strictScripts = snapshot.manifest.strictScripts,
                         revision = snapshot.version?.let { version ->
                             val prefix = if (snapshot.kind == WebAppProjectSnapshotKind.DRAFT) {
                                 "d"
@@ -315,6 +325,8 @@ internal class ChatAdapter(
 
         fun unbind() {
             binding.tvMessage.clearMarkdown()
+            bindArtifacts(emptyList())
+            executionRenderer.bind(null, 0, 0, 0f)
             statusAnimatorSet?.cancel()
             statusAnimatorSet = null
             clearWebViewOnly()
@@ -333,8 +345,43 @@ internal class ChatAdapter(
         }
 
         fun updateContent(message: ChatMessage) {
-            bindMarkdown(binding.tvMessage, message.content, effectiveTextColor)
+            bindResponse(message.content)
             bindStatus(message)
+            bindExecution(message)
+        }
+
+        private fun bindResponse(content: String) {
+            val response = LinuxWorkspaceAttachment.splitMessage(content)
+            bindMarkdown(binding.tvMessage, response.text, effectiveTextColor)
+            binding.tvMessage.isVisible = response.text.isNotBlank() && response.text != "\u200B"
+            bindArtifacts(response.paths)
+        }
+
+        private fun bindArtifacts(paths: List<String>) {
+            if (paths == artifactPaths) return
+            artifactPaths = paths
+            binding.artifactCards.removeAllViews()
+            binding.artifactCards.isVisible = paths.isNotEmpty()
+            val context = binding.root.context
+            val inflater = LayoutInflater.from(context)
+            for (path in paths) {
+                val card = ItemChatArtifactBinding.inflate(inflater, binding.artifactCards, false)
+                card.artifactName.text = path.substringAfterLast('/')
+                card.root.setOnClickListener {
+                    context.startActivity(LinuxWorkspaceFileActivity.intentFor(context, path))
+                }
+                binding.artifactCards.addView(card.root)
+            }
+        }
+
+        private fun bindExecution(message: ChatMessage) {
+            binding.tvAssistantStatus.text = if (message.isStreaming) "执行中" else "已处理"
+            executionRenderer.bind(
+                message.executionDetails,
+                effectiveTextColor,
+                effectiveMutedColor,
+                appearanceSettings.chatTextSizeSp
+            )
         }
 
         private fun bindStatus(message: ChatMessage) {
@@ -356,15 +403,18 @@ internal class ChatAdapter(
             binding.dot2.visibility = dotVisibility
             binding.dot3.visibility = dotVisibility
 
-            statusAnimatorSet?.cancel()
-            statusAnimatorSet = null
             if (message.showStatusLoader) {
-                val animator = AnimatorInflater.loadAnimator(binding.root.context, R.animator.loading_animation)
-                if (animator is AnimatorSet) {
-                    statusAnimatorSet = animator
-                    statusAnimatorSet?.setTarget(binding.statusContainer)
-                    statusAnimatorSet?.start()
+                if (statusAnimatorSet == null) {
+                    val animator = AnimatorInflater.loadAnimator(binding.root.context, R.animator.loading_animation)
+                    if (animator is AnimatorSet) {
+                        statusAnimatorSet = animator
+                        animator.setTarget(binding.statusContainer)
+                        animator.start()
+                    }
                 }
+            } else {
+                statusAnimatorSet?.cancel()
+                statusAnimatorSet = null
             }
         }
     }
@@ -516,9 +566,12 @@ class ChatMessageDiffCallback : DiffUtil.ItemCallback<ChatMessage>() {
         if (oldItem.messageId == newItem.messageId &&
             oldItem.role == newItem.role &&
             oldItem.appHtmlPath == newItem.appHtmlPath &&
+            oldItem.isStreaming == newItem.isStreaming &&
+            (oldItem.executionDetails == null) == (newItem.executionDetails == null) &&
             (oldItem.content != newItem.content ||
                 oldItem.statusText != newItem.statusText ||
-                oldItem.showStatusLoader != newItem.showStatusLoader) &&
+                oldItem.showStatusLoader != newItem.showStatusLoader ||
+                oldItem.executionDetails != newItem.executionDetails) &&
             oldItem.role == ChatMessage.ROLE_ASSISTANT) {
             return "content_changed"
         }

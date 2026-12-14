@@ -24,10 +24,20 @@ import com.hfad.mantou.utils.AppGenerator
 import com.hfad.mantou.utils.MantouWebViewRuntime
 import com.hfad.mantou.utils.WebProjectContentServer
 import com.hfad.mantou.utils.project.WebAppProjectExporter
+import com.hfad.mantou.utils.linux.AndroidLinuxWorkspace
+import com.hfad.mantou.utils.linux.LinuxProjectProjection
+import com.hfad.mantou.utils.linux.LinuxWorkspaceDisk
+import com.hfad.mantou.utils.project.WebAppProjectFile
+import com.hfad.mantou.utils.project.WebAppProjectFileRole
+import com.hfad.mantou.utils.project.WebAppProjectManifest
 import com.hfad.mantou.utils.project.WebAppProjectResolver
 import com.hfad.mantou.utils.project.WebAppProjectSnapshot
 import com.hfad.mantou.utils.project.WebAppProjectSnapshotKind
+import com.hfad.mantou.utils.project.WebAppProjectWorkspace
+import com.hfad.mantou.utils.project.WebProjectPaths
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -36,7 +46,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class VirtualAppActivity : AppCompatActivity(), CameraPhotoBridge.Host {
+open class VirtualAppActivity : AppCompatActivity(), CameraPhotoBridge.Host {
+
+    protected open val acceptsWorkspacePaths = true
 
     private lateinit var binding: VirtualappBinding
     private lateinit var webView: WebView
@@ -44,6 +56,7 @@ class VirtualAppActivity : AppCompatActivity(), CameraPhotoBridge.Host {
     private lateinit var webAppDeviceHost: WebAppDeviceHost
     private var currentHtmlPath: String? = null
     private var currentSnapshot: WebAppProjectSnapshot? = null
+    private var linuxPreview: File? = null
 
     private val takePictureLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         cameraPhotoHost.onCameraPhotoResult(success)
@@ -91,7 +104,7 @@ class VirtualAppActivity : AppCompatActivity(), CameraPhotoBridge.Host {
                 or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
         decorView.systemUiVisibility = flags
 
-        val htmlPath = intent.getStringExtra(EXTRA_HTML_PATH)
+        val htmlPath = if (acceptsWorkspacePaths) intent.getStringExtra(EXTRA_HTML_PATH) else null
 
         webView.apply {
             webChromeClient = WebChromeClient()
@@ -106,11 +119,26 @@ class VirtualAppActivity : AppCompatActivity(), CameraPhotoBridge.Host {
             }
         }
 
-        val requestedPath = htmlPath ?: resolveSharedHtmlPath(intent)
-        if (requestedPath.isNullOrEmpty()) {
-            Toast.makeText(this, "没有可打开的网页应用", Toast.LENGTH_SHORT).show()
+        if (htmlPath == null && AndroidLinuxWorkspace.isAvailable(this)) {
+            lifecycleScope.launch {
+                try {
+                    val uri = sharedHtmlUri(intent) ?: error("没有可打开的网页应用")
+                    openLinuxApp(importSharedHtmlToLinux(uri))
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Toast.makeText(this@VirtualAppActivity, error.message ?: "无法导入网页应用", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else if (htmlPath != null && LinuxWorkspaceDisk.isPath(htmlPath)) {
+            lifecycleScope.launch { openLinuxApp(htmlPath) }
         } else {
-            loadWebApp(requestedPath)
+            val path = htmlPath ?: sharedHtmlUri(intent)?.let(::copySharedHtmlToLocal)
+            if (path.isNullOrEmpty()) {
+                Toast.makeText(this, "没有可打开的网页应用", Toast.LENGTH_SHORT).show()
+            } else {
+                loadWebApp(path)
+            }
         }
 
         binding.btnSmallscreen.setOnClickListener {
@@ -124,6 +152,23 @@ class VirtualAppActivity : AppCompatActivity(), CameraPhotoBridge.Host {
 
     override fun requestCameraPhoto(callbackName: String?) {
         cameraPhotoHost.requestCameraPhoto(callbackName)
+    }
+
+    private suspend fun openLinuxApp(path: String) {
+        var preview: File? = null
+        try {
+            preview = LinuxProjectProjection.createPreview(this)
+            val entry = LinuxProjectProjection.openPreview(this, path, preview)
+            if (loadWebApp(entry.absolutePath)) linuxPreview = preview
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Toast.makeText(this, error.message ?: "无法打开 Linux 项目", Toast.LENGTH_SHORT).show()
+        } finally {
+            if (preview != null && preview != linuxPreview) withContext(NonCancellable + Dispatchers.IO) {
+                preview.deleteRecursively()
+            }
+        }
     }
 
     private fun loadWebApp(path: String): Boolean {
@@ -159,6 +204,7 @@ class VirtualAppActivity : AppCompatActivity(), CameraPhotoBridge.Host {
                 projectRoot = snapshot.contentRoot,
                 entryFile = snapshot.entryFile,
                 projectId = snapshot.manifest.projectId,
+                strictScripts = snapshot.manifest.strictScripts,
                 revision = snapshot.version?.let { version ->
                     val prefix = if (snapshot.kind == WebAppProjectSnapshotKind.DRAFT) "d" else "r"
                     "$prefix-$version"
@@ -178,17 +224,42 @@ class VirtualAppActivity : AppCompatActivity(), CameraPhotoBridge.Host {
         return true
     }
 
-    private fun resolveSharedHtmlPath(intent: Intent): String? {
-        val uri = when (intent.action) {
+    private fun sharedHtmlUri(intent: Intent): Uri? =
+        when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
             }
             else -> null
-        } ?: return null
+        }?.takeIf { it.scheme == "content" }
 
-        return copySharedHtmlToLocal(uri)
+    private suspend fun importSharedHtmlToLinux(uri: Uri): String = withContext(Dispatchers.IO) {
+        val name = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/')
+        require(isProbablyHtml(uri, name)) { "仅支持打开 HTML 网页应用" }
+        val bytes = contentResolver.openInputStream(uri)?.use(LinuxWorkspaceDisk::readBounded)
+            ?: error("无法读取网页应用")
+        val hash = WebProjectPaths.sha256(bytes)
+        val nameStem = sanitizeHtmlFileName(name).substringBeforeLast('.').take(48)
+        val path = LinuxWorkspaceDisk.resolve(LinuxWorkspaceDisk.ROOT, "${AgentWorkspace.WEB_DIR}/$nameStem-${hash.take(12)}")
+        if (path in LinuxProjectProjection.projectPaths(this@VirtualAppActivity)) return@withContext path
+
+        val scratch = LinuxProjectProjection.createPreview(this@VirtualAppActivity)
+        try {
+            val workspace = WebAppProjectWorkspace()
+            val manifest = WebAppProjectManifest(
+                projectId = "html-$hash",
+                displayName = nameStem,
+                files = listOf(WebAppProjectFile("index.html", WebAppProjectFileRole.ENTRY))
+            )
+            val draft = workspace.create(scratch, manifest)
+            draft.entryFile.writeText(AppGenerator.ensureWebAppIdentity(bytes.toString(Charsets.UTF_8)))
+            workspace.publishDraft(scratch, checkNotNull(draft.version))
+            LinuxProjectProjection.install(this@VirtualAppActivity, path, scratch)
+            path
+        } finally {
+            scratch.deleteRecursively()
+        }
     }
 
     private fun copySharedHtmlToLocal(uri: Uri): String? {
@@ -438,7 +509,12 @@ class VirtualAppActivity : AppCompatActivity(), CameraPhotoBridge.Host {
             loadUrl("about:blank")
             destroy()
         }
+        linuxPreview?.deleteRecursively()
         super.onDestroy()
     }
 
+}
+
+class SharedHtmlActivity : VirtualAppActivity() {
+    override val acceptsWorkspacePaths = false
 }

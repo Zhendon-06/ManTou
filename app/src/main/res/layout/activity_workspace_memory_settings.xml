@@ -85,12 +85,13 @@
 
             <TextView
                 android:id="@+id/btnSaveSoul"
+                style="@style/Widget.ManTou.Capsule.Small"
                 android:layout_width="70dp"
                 android:layout_height="32dp"
                 android:layout_gravity="end"
                 android:layout_marginTop="9dp"
-                android:background="@drawable/bg_settings_save_button"
                 android:clickable="true"
+                android:clipToOutline="true"
                 android:focusable="true"
                 android:foreground="?attr/selectableItemBackground"
                 android:gravity="center"
@@ -133,12 +134,13 @@
 
             <TextView
                 android:id="@+id/btnSaveChat"
+                style="@style/Widget.ManTou.Capsule.Small"
                 android:layout_width="70dp"
                 android:layout_height="32dp"
                 android:layout_gravity="end"
                 android:layout_marginTop="9dp"
-                android:background="@drawable/bg_settings_save_button"
                 android:clickable="true"
+                android:clipToOutline="true"
                 android:focusable="true"
                 android:foreground="?attr/selectableItemBackground"
                 android:gravity="center"
@@ -181,12 +183,13 @@
 
             <TextView
                 android:id="@+id/btnSaveMemory"
+                style="@style/Widget.ManTou.Capsule.Small"
                 android:layout_width="70dp"
                 android:layout_height="32dp"
                 android:layout_gravity="end"
                 android:layout_marginTop="9dp"
-                android:background="@drawable/bg_settings_save_button"
                 android:clickable="true"
+                android:clipToOutline="true"
                 android:focusable="true"
                 android:foreground="?attr/selectableItemBackground"
                 android:gravity="center"

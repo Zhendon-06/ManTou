@@ -30,27 +30,43 @@ internal object ChatHttpRequest {
         if (request.stream) {
             builder.header("Accept", "text/event-stream")
         }
+        val endpoint = url.toHttpUrl()
         if (config.isAnthropic) {
             builder.header("anthropic-version", ANTHROPIC_VERSION)
             if (config.apiKey.isNotEmpty()) builder.header("x-api-key", config.apiKey)
-            return builder.post(buildAnthropicBody(modelRequest).toString().toRequestBody(jsonMediaType)).build()
+            val supportsClaudeCaching = endpoint.isHttps && endpoint.host == "api.anthropic.com"
+            return builder.postChatBody(
+                ChatBody(buildAnthropicBody(modelRequest, supportsClaudeCaching), isOpenAi = false,
+                    allowLowerOutputLimit = request.allowLowerOutputLimit)
+            ).build()
         }
         if (config.apiKey.isNotEmpty()) builder.header("Authorization", "Bearer ${config.apiKey}")
 
         val json = gson.toJsonTree(modelRequest).asJsonObject
-        if (url.toHttpUrl().host == "api.openai.com") {
+        if (endpoint.host == "api.openai.com") {
             json.add("max_completion_tokens", json.remove("max_tokens"))
         }
-        return builder.postOpenAiBody(json).build()
+        if (modelRequest.disableDeepSeekThinking && endpoint.isHttps &&
+            endpoint.host == "api.deepseek.com" && modelRequest.model in DEEPSEEK_THINKING_MODELS
+        ) {
+            json.add("thinking", JsonObject().apply { addProperty("type", "disabled") })
+        }
+        return builder.postChatBody(
+            ChatBody(json, isOpenAi = true, allowLowerOutputLimit = request.allowLowerOutputLimit)
+        ).build()
     }
 
-    internal fun Request.Builder.postOpenAiBody(json: JsonObject): Request.Builder =
-        tag(OpenAiChatBody::class.java, OpenAiChatBody(json))
-            .post(json.toString().toRequestBody(jsonMediaType))
+    internal fun Request.Builder.postChatBody(body: ChatBody): Request.Builder =
+        tag(ChatBody::class.java, body)
+            .post(body.json.toString().toRequestBody(jsonMediaType))
 
-    internal data class OpenAiChatBody(val json: JsonObject)
+    internal data class ChatBody(
+        val json: JsonObject,
+        val isOpenAi: Boolean,
+        val allowLowerOutputLimit: Boolean
+    )
 
-    private fun buildAnthropicBody(request: ChatRequest): JsonObject {
+    private fun buildAnthropicBody(request: ChatRequest, supportsClaudeCaching: Boolean): JsonObject {
         val root = JsonObject()
         root.addProperty("model", request.model)
         root.addProperty("max_tokens", request.maxTokens)
@@ -59,30 +75,50 @@ internal object ChatHttpRequest {
         val systemTexts = mutableListOf<String>()
         val messagesArr = JsonArray()
 
-        request.messages.forEach { msg ->
+        request.messages.forEachIndexed { index, msg ->
             when (msg.role) {
                 "system" -> {
                     extractText(msg.content)?.let { systemTexts.add(it) }
                 }
 
                 "user", "assistant" -> {
-                    messagesArr.add(convertAnthropicMessage(msg))
+                    val cacheText = supportsClaudeCaching && index == request.cacheThroughMessageIndex
+                    messagesArr.add(convertAnthropicMessage(msg, cacheText))
                 }
             }
         }
         if (systemTexts.isNotEmpty()) {
-            root.addProperty("system", systemTexts.joinToString("\n\n"))
+            val systemText = systemTexts.joinToString("\n\n")
+            if (supportsClaudeCaching && request.cacheSystemPrompt && systemText.isNotBlank()) {
+                val block = JsonObject().apply {
+                    addProperty("type", "text")
+                    addProperty("text", systemText)
+                    markCacheBreakpoint()
+                }
+                root.add("system", JsonArray().apply { add(block) })
+            } else {
+                root.addProperty("system", systemText)
+            }
         }
         root.add("messages", messagesArr)
         return root
     }
 
-    private fun convertAnthropicMessage(msg: ApiMessage): JsonObject {
+    private fun convertAnthropicMessage(msg: ApiMessage, cacheText: Boolean): JsonObject {
         val obj = JsonObject()
         obj.addProperty("role", msg.role)
         val content = msg.content
         if (content is String) {
-            obj.addProperty("content", content)
+            if (cacheText && content.isNotBlank()) {
+                val text = JsonObject().apply {
+                    addProperty("type", "text")
+                    addProperty("text", content)
+                    markCacheBreakpoint()
+                }
+                obj.add("content", JsonArray().apply { add(text) })
+            } else {
+                obj.addProperty("content", content)
+            }
         } else if (content is List<*>) {
             val blocks = JsonArray()
             content.forEach { part ->
@@ -105,11 +141,21 @@ internal object ChatHttpRequest {
                     }
                 }
             }
+            if (cacheText) {
+                blocks.map { it.asJsonObject }
+                    .takeWhile { it.get("type").asString == "text" }
+                    .lastOrNull { it.get("text").asString.isNotBlank() }
+                    ?.markCacheBreakpoint()
+            }
             obj.add("content", blocks)
         } else {
             obj.addProperty("content", content.toString())
         }
         return obj
+    }
+
+    private fun JsonObject.markCacheBreakpoint() {
+        add("cache_control", JsonObject().apply { addProperty("type", "ephemeral") })
     }
 
     private fun anthropicImageBlock(rawUrl: String): JsonObject? {
@@ -142,4 +188,7 @@ internal object ChatHttpRequest {
         }
     }
 
+    private val DEEPSEEK_THINKING_MODELS = setOf(
+        "deepseek-v4-pro", "deepseek-flash", "deepseek-v4-flash"
+    )
 }

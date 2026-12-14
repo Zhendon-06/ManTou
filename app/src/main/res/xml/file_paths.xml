@@ -10,6 +10,9 @@
     <cache-path
         name="shared_web_apps"
         path="shared_web_apps/" />
+    <cache-path
+        name="external_workspace_files"
+        path="external_workspace_files/" />
 </paths>
 
 

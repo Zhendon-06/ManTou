@@ -64,6 +64,61 @@ class ChatHttpRequestTest {
     }
 
     @Test
+    fun onlyOfficialAnthropicReceivesTheSystemCacheBreakpoint() {
+        val config = compatibleConfig.copy(apiFormat = ProviderEntity.API_FORMAT_ANTHROPIC)
+        val official = config.copy(baseUrl = "https://api.anthropic.com")
+        val cacheableRequest = chatRequest.copy(cacheSystemPrompt = true)
+
+        val cached = ChatHttpRequest.build(official, cacheableRequest).jsonBody()
+        val system = cached.getAsJsonArray("system").single().asJsonObject
+        assertEquals("text", system.get("type").asString)
+        assertEquals("system instruction", system.get("text").asString)
+        assertEquals("ephemeral", system.getAsJsonObject("cache_control").get("type").asString)
+
+        val uncached = ChatHttpRequest.build(official, chatRequest).jsonBody()
+        assertEquals("system instruction", uncached.get("system").asString)
+        assertEquals(uncached.get("messages"), cached.get("messages"))
+        assertEquals("system instruction", ChatHttpRequest.build(config, cacheableRequest).jsonBody().get("system").asString)
+        assertFalse(ChatHttpRequest.build(compatibleConfig, cacheableRequest).jsonBody().has("cacheSystemPrompt"))
+    }
+
+    @Test
+    fun claudeCachesConversationTextBeforeImagesAndTemporaryTurnContext() {
+        val official = compatibleConfig.copy(
+            apiFormat = ProviderEntity.API_FORMAT_ANTHROPIC,
+            baseUrl = "https://api.anthropic.com"
+        )
+        val request = chatRequest.copy(
+            messages = chatRequest.messages + ApiMessage("user", "Search results for this turn"),
+            cacheSystemPrompt = true,
+            cacheThroughMessageIndex = 1
+        )
+        val messages = ChatHttpRequest.build(official, request).jsonBody().getAsJsonArray("messages")
+        val blocks = messages[0].asJsonObject.getAsJsonArray("content")
+        assertEquals("hello", blocks[0].asJsonObject["text"].asString)
+        assertEquals("ephemeral", blocks[0].asJsonObject.getAsJsonObject("cache_control")["type"].asString)
+        assertFalse(blocks[1].asJsonObject.has("cache_control"))
+        assertEquals("Search results for this turn", messages[1].asJsonObject["content"].asString)
+
+        val proxy = official.copy(baseUrl = "https://gateway.example")
+        val proxyJson = ChatHttpRequest.build(proxy, request).jsonBody()
+        assertFalse(proxyJson.toString().contains("cache_control"))
+        assertFalse(ChatHttpRequest.build(compatibleConfig, request).jsonBody().has("cacheThroughMessageIndex"))
+    }
+
+    @Test
+    fun officialDeepSeekUsesNonThinkingModeOnlyWhenRequestedForSupportedModels() {
+        val config = compatibleConfig.copy(baseUrl = "https://api.deepseek.com", model = "deepseek-v4-pro")
+        val planner = chatRequest.copy(disableDeepSeekThinking = true)
+        val json = ChatHttpRequest.build(config, planner).jsonBody()
+        assertEquals("disabled", json.getAsJsonObject("thinking")["type"].asString)
+        assertFalse(json.has("disableDeepSeekThinking"))
+        assertFalse(ChatHttpRequest.build(config, chatRequest).jsonBody().has("thinking"))
+        assertFalse(ChatHttpRequest.build(config.copy(model = "other-model"), planner).jsonBody().has("thinking"))
+        assertFalse(ChatHttpRequest.build(config.copy(baseUrl = "https://gateway.example"), planner).jsonBody().has("thinking"))
+    }
+
+    @Test
     fun streamingRetriesExplicitRejectionsWithoutChangingMessagesOrBudget() = runBlocking {
         val requests = mutableListOf<Request>()
         val client = mockClient(requests, listOf(
@@ -105,6 +160,53 @@ class ChatHttpRequestTest {
             assertEquals(400, it.code)
             assertEquals(error, it.body?.string())
         }
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun chatRetriesWithTheExplicitLowerOutputLimit() {
+        val requests = mutableListOf<Request>()
+        val rejection = """{"detail":[{"loc":["body","max_tokens"],"type":"less_than_equal","ctx":{"le":8192}}]}"""
+        val client = mockClient(requests, listOf(Reply(422, rejection), Reply(200, "{}")))
+
+        val request = chatRequest.copy(maxTokens = 16_384, allowLowerOutputLimit = true)
+        client.newCall(ChatHttpRequest.build(compatibleConfig, request)).execute().use {
+            assertEquals(200, it.code)
+        }
+
+        assertEquals(listOf(16_384, 8_192), requests.map { it.jsonBody()["max_tokens"].asInt })
+        assertTrue(requests.all { it.jsonBody()["messages"] == requests.first().jsonBody()["messages"] })
+    }
+
+    @Test
+    fun anthropicChatReducesTheRequiredLimitAtMostOnce() {
+        val requests = mutableListOf<Request>()
+        val first = """{"error":{"message":"max_tokens: 16384 > 8192, which is the maximum allowed"}}"""
+        val second = """{"error":{"message":"max_tokens cannot exceed 4096"}}"""
+        val client = mockClient(requests, listOf(Reply(400, first), Reply(400, second)))
+        val config = compatibleConfig.copy(apiFormat = ProviderEntity.API_FORMAT_ANTHROPIC)
+        val request = chatRequest.copy(maxTokens = 16_384, allowLowerOutputLimit = true)
+
+        client.newCall(ChatHttpRequest.build(config, request)).execute().use {
+            assertEquals(400, it.code)
+            assertEquals(second, it.body?.string())
+        }
+
+        assertEquals(listOf(16_384, 8_192), requests.map { it.jsonBody()["max_tokens"].asInt })
+        assertTrue(requests.all { it.header("x-api-key") == "test-key" })
+    }
+
+    @Test
+    fun chatDoesNotTreatAContextOverflowAsAnOutputLimitRejection() {
+        val requests = mutableListOf<Request>()
+        val error = """{"error":{"param":"max_tokens","message":"This model's maximum context length is 8192 tokens."}}"""
+        val client = mockClient(requests, listOf(Reply(400, error)))
+        val request = chatRequest.copy(maxTokens = 16_384, allowLowerOutputLimit = true)
+
+        client.newCall(ChatHttpRequest.build(compatibleConfig, request)).execute().use {
+            assertEquals(400, it.code)
+        }
+
         assertEquals(1, requests.size)
     }
 

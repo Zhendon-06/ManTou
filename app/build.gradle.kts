@@ -8,7 +8,33 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val includeLinuxRuntime = providers.gradleProperty("withLinuxRuntime").orNull == "true"
+val linuxAssets = layout.buildDirectory.dir("generated/linuxRuntime/assets")
+
+if (includeLinuxRuntime) {
+    val prepareLinuxRuntime = tasks.register<Exec>("prepareLinuxRuntime") {
+        val defaultPython = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+        val output = linuxAssets.get().dir("linux-runtime/bin")
+        commandLine(
+            providers.gradleProperty("linuxPython").getOrElse(defaultPython),
+            "scripts/build_linux_runtime.py",
+            output.asFile.absolutePath,
+            providers.gradleProperty("linuxNode").getOrElse("node")
+        )
+        workingDir(rootProject.projectDir)
+        inputs.file(rootProject.file("scripts/build_linux_runtime.py"))
+        inputs.file(project.file("src/main/assets/linux-runtime/workspace-disk.mjs"))
+        inputs.files(listOf("init", "runner.py", "workspace_disk.py", "transcript_pdf.py", "snapshot.mjs", "packages.sha256")
+            .map { rootProject.file("scripts/linux-guest/$it") })
+        outputs.dir(output)
+    }
+    tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(prepareLinuxRuntime) }
+}
+
 android {
+    if (includeLinuxRuntime) {
+        sourceSets.getByName("main").assets.srcDir(linuxAssets)
+    }
     namespace = "com.hfad.mantou"
     compileSdk = 37
 
@@ -50,36 +76,23 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-database"))
+    implementation(project(":core-markdown"))
     ksp(project(":tool-ksp"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.androidx.activity)
-    implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
-    implementation(libs.backdrop)
-    constraints {
-        implementation(libs.androidx.graphics.path) {
-            because("Use the updated Graphics Path native library for 16 KB page size compatibility")
-        }
-    }
+    implementation(libs.androidx.compose.animation.core)
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.navigation.fragment.ktx)
     implementation(libs.androidx.navigation.ui.ktx)
     implementation(libs.androidx.viewpager2)
     implementation(libs.androidx.cardview)
     implementation(libs.glide)
-    implementation(libs.markwon.core)
-    implementation(libs.markwon.strikethrough)
-    implementation(libs.markwon.tasklist)
-    implementation(libs.commonmark.tables)
-    
-    // Room
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
     
     // Retrofit & OkHttp
     implementation(libs.retrofit)
