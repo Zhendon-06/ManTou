@@ -83,13 +83,18 @@ class LinuxWorkspaceDiskInstrumentedTest {
             assertEquals(standard.getValue("memory/MEMORY.md"), fresh.agentDocuments()["memory/MEMORY.md"])
             script(fresh, "test -s agent/RECONNECT_RESUME.md && test -s ManTou_Tool/README.md")
 
-            script(existing, "mkdir -p agent workspaces/demo; printf 'Original soul' > agent/SOUL.md; " +
-                "printf 'User file' > workspaces/demo/notes.txt")
+            AndroidLinuxWorkspace.initializeDefaults(context, existing, 1)
+            script(existing, "mkdir -p workspaces/demo; printf 'Original soul' > agent/SOUL.md; " +
+                "printf 'User file' > workspaces/demo/notes.txt; rmdir image; " +
+                "printf 'Previous attachment' > file/keep.txt; rm agent/CHAT.md")
             AndroidLinuxWorkspace.initializeDefaults(context, existing, LinuxWorkspaceDisk.DEFAULTS_VERSION)
-            assertTrue(catalog(existing).containsAll(defaultPaths + "workspaces/demo/notes.txt"))
+            assertTrue(catalog(existing).containsAll(
+                defaultPaths - "agent/CHAT.md" + listOf("workspaces/demo/notes.txt", "file/keep.txt")
+            ))
             assertEquals("Original soul", existing.agentDocuments()["agent/SOUL.md"])
-            assertEquals(standard.getValue("agent/CHAT.md"), existing.agentDocuments()["agent/CHAT.md"])
+            assertEquals(null, existing.agentDocuments()["agent/CHAT.md"])
             script(existing, "test \"\$(cat workspaces/demo/notes.txt)\" = 'User file' && " +
+                "test \"\$(cat file/keep.txt)\" = 'Previous attachment' && " +
                 "printf 'Updated chat prompt' > agent/CHAT.md")
             AndroidLinuxWorkspace.initializeDefaults(context, existing, LinuxWorkspaceDisk.DEFAULTS_VERSION)
             assertEquals("Updated chat prompt", existing.agentDocuments()["agent/CHAT.md"])

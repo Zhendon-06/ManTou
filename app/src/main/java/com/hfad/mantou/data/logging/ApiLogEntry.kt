@@ -26,8 +26,18 @@ data class ApiLogEntry(
     val iteration: Int? = null,
     val canceled: Boolean = false,
     val cachedInputTokens: Long? = null,
-    val cacheWriteInputTokens: Long? = null
+    val cacheWriteInputTokens: Long? = null,
+    val inputTokens: Long? = null,
+    val outputTokens: Long? = null,
+    val reasoningTokens: Long? = null
 ) {
+    val cacheHitPercent: Double?
+        get() {
+            val input = inputTokens?.takeIf { it > 0 } ?: return null
+            val cached = cachedInputTokens?.takeIf { it in 0..input } ?: return null
+            return 100.0 * cached / input
+        }
+
     val inProgress: Boolean
         get() = isStream &&
             httpStatus in 200..299 &&

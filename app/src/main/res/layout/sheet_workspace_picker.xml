@@ -14,7 +14,7 @@
         android:layout_height="wrap_content"
         android:accessibilityHeading="true"
         android:fontFamily="sans-serif-medium"
-        android:text="选择工作区目录"
+        android:text="@string/chat_choose_workspace_directory"
         android:textColor="@color/mt_text_primary"
         android:textSize="20sp" />
 

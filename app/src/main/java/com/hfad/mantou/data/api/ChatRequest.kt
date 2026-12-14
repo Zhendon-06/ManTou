@@ -44,7 +44,14 @@ data class ChatRequest(
     val streamMetricsListener: ((StreamRequestMetrics) -> Unit)? = null,
 
     @Transient
-    val cacheSystemPrompt: Boolean = false
+    val cacheSystemPrompt: Boolean = false,
+
+    // Original message index. Only the text before any image blocks in this message is reusable.
+    @Transient
+    val cacheThroughMessageIndex: Int? = null,
+
+    @Transient
+    val disableDeepSeekThinking: Boolean = false
 )
 
 data class StreamRequestMetrics(

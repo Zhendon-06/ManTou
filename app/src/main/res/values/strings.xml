@@ -1,6 +1,7 @@
 <resources>
-    <string name="chat_markdown_cannot_open_link">没有可打开此链接的应用</string>
     <string name="chat_markdown_select_source">选取 Markdown 原文</string>
+    <string name="chat_choose_workspace_directory">选择工作区目录</string>
+    <string name="chat_welcome_mascot">和小馒头打招呼</string>
     <string name="dialog_close">关闭</string>
     <string name="dialog_image_preview">图片预览</string>
     <string name="app_name">ManTou</string>

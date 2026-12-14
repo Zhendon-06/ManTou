@@ -14,6 +14,7 @@ import android.webkit.WebViewClient
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.hfad.mantou.utils.AgentWorkspace
+import com.hfad.mantou.utils.ChatWorkspaceAttachments
 import com.hfad.mantou.utils.project.WebProjectPaths
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -94,14 +95,15 @@ internal object AndroidLinuxWorkspace {
 
     suspend fun initializeDefaults(context: Context, store: LinuxWorkspaceDisk.DiskStore, version: Int) =
         guestLock.withLock {
-            val fresh = withContext(Dispatchers.IO) {
-                if (store.defaultsVersion() >= version) return@withContext null
-                store.catalog() == null
-            } ?: return@withLock
+            val (previousVersion, fresh) = withContext(Dispatchers.IO) {
+                store.defaultsVersion() to (store.catalog() == null)
+            }
+            if (previousVersion >= version) return@withLock
+            val seedAll = fresh || previousVersion == 0
             val arguments = mapOf(
                 "action" to if (fresh) "format" else "seed",
-                "directories" to AgentWorkspace.defaultDirectories,
-                "files" to AgentWorkspace.defaultFiles()
+                "directories" to if (seedAll) AgentWorkspace.defaultDirectories else ChatWorkspaceAttachments.directories,
+                "files" to if (seedAll) AgentWorkspace.defaultFiles() else emptyMap<String, String>()
             )
             performDiskAction(context, store, arguments, fresh, defaultsVersion = version).requireSuccess()
         }

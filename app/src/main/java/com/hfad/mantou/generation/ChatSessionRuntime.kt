@@ -43,6 +43,8 @@ import com.hfad.mantou.utils.AgentWorkspace
 import com.hfad.mantou.utils.AppGenerator
 import com.hfad.mantou.utils.AppIntentDetector
 import com.hfad.mantou.utils.ChatContextFormatter
+import com.hfad.mantou.utils.ChatInputAttachment
+import com.hfad.mantou.utils.ChatWorkspaceAttachments
 import com.hfad.mantou.utils.ErrorAnalyzer
 import com.hfad.mantou.utils.GenerationInputFilter
 import com.hfad.mantou.utils.ImageUtils
@@ -83,6 +85,7 @@ import com.hfad.mantou.utils.project.WorkspaceFileActionProtocol
 import com.hfad.mantou.utils.project.WorkspaceChatReply
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -103,6 +106,8 @@ import kotlin.math.min
 
 class ChatSessionRuntime internal constructor(
     private val application: Application,
+    private val saveAttachment: suspend (Context, ChatInputAttachment, Boolean) -> String =
+        ChatWorkspaceAttachments::save,
     private val streamChat: (ChatCallConfig, ChatRequest) -> Flow<StreamingApiService.StreamEvent> =
         StreamingApiService::streamChatCompletion
 ) : ChatSession {
@@ -158,6 +163,8 @@ class ChatSessionRuntime internal constructor(
 
     private val _errorMessage = MutableLiveData<String?>()
     override val errorMessage: LiveData<String?> = _errorMessage
+    private val _workspaceAttachmentsSaved = MutableLiveData<Unit>()
+    override val workspaceAttachmentsSaved: LiveData<Unit> = _workspaceAttachmentsSaved
 
     private val _appGenerated = MutableLiveData<String?>()
     override val appGenerated: LiveData<String?> = _appGenerated
@@ -173,6 +180,7 @@ class ChatSessionRuntime internal constructor(
     private var currentTokenUsageSessionId: Long? = null
 
     private var messagesJob: Job? = null
+    private var newSessionSendJob: Job? = null
     private val streamingStates = mutableMapOf<Long, StreamingSessionState>()
     private val streamingUiUpdateIntervalMs = 120L
     private val reconnectWindowMs = 5_000L
@@ -325,9 +333,11 @@ class ChatSessionRuntime internal constructor(
     }
 
     override fun switchToSession(sessionId: Long) {
+        val changed = _currentSessionId.value != sessionId
         messagesJob?.cancel()
         _selectedWorkspace.value = workspaceForSession(sessionId)
         _currentSessionId.value = sessionId
+        if (changed) publishMessages(sessionId, emptyList())
         currentTokenUsageSessionId = sessionId
         _currentSessionTokenUsage.value = SessionTokenUsage()
         loadCurrentSessionTokenUsage(sessionId)
@@ -498,50 +508,129 @@ class ChatSessionRuntime internal constructor(
         }
     }
 
-    override fun sendMessage(content: String, imagePath: String?, imageUris: List<Uri>?) {
+    override fun sendMessage(
+        content: String,
+        imagePath: String?,
+        imageUris: List<Uri>?,
+        attachments: List<ChatInputAttachment>
+    ) {
         val sessionId = _currentSessionId.value ?: run {
-            createNewSessionAndSendMessage(content, imagePath, imageUris)
+            createNewSessionAndSendMessage(content, imagePath, imageUris, attachments)
             return
         }
+        sendMessageInSession(sessionId, content, imagePath, imageUris, attachments)
+    }
 
+    private fun sendMessageInSession(
+        sessionId: Long,
+        content: String,
+        imagePath: String?,
+        imageUris: List<Uri>?,
+        attachments: List<ChatInputAttachment>
+    ) {
         val previous = streamingStates[sessionId]
         val previousJob = previous?.serviceJob ?: previous?.job
-        cancelStreaming(sessionId, persistFallback = true)
+        if (sessionId in _runningSessionIds.value.orEmpty()) {
+            cancelStreaming(sessionId, persistFallback = true)
+        }
         val state = StreamingSessionState(sessionId, workspaceForSession(sessionId))
         streamingStates[sessionId] = state
+        addStreamingPlaceholder(state, "正在发送消息", useLoadingLayout = false)
         updateSessionLoadingIndicators()
 
         state.job = sessionScope.launch {
-            previousJob?.join()
-            _errorMessage.value = null
-            state.streamingContent.clear()
             try {
-                recordExplicitMemory(content)
-
-                val exportPdf = persistentLinux && ChatPdfExport.requestedBy(content)
+                previousJob?.join()
+                _errorMessage.value = null
+                val legacyImages = imageUris ?: listOfNotNull(imagePath?.let { path ->
+                    Uri.parse(path).takeIf { it.scheme != null } ?: Uri.fromFile(File(path))
+                })
+                val turnImages = (attachments.filter { it.isImage }.map { it.uri } + legacyImages).distinct()
+                val message = content.ifBlank {
+                    if (attachments.isNotEmpty() || legacyImages.isNotEmpty()) "请帮我查看这些文件" else content
+                }
+                val exportPdf = persistentLinux && ChatPdfExport.requestedBy(message)
                 val config = if (exportPdf) null else resolveActiveChatConfig()
-                if (!exportPdf && config == null) {
-                    _noModelConfigured.value = true
-                    return@launch
+
+                if (exportPdf || config != null) {
+                    val finalImagePath = imagePath ?: turnImages.firstOrNull()?.toString()
+                    state.userMessageId = repository.sendUserMessage(sessionId, message, finalImagePath)
+                    if (repository.getMessageCount(sessionId) == 1) {
+                        repository.updateSessionTitle(sessionId, message.ifEmpty { "[图片]" })
+                    }
+                    state.execution.record("接收消息", "已保存本轮输入")
                 }
 
-                val finalImagePath = imagePath ?: imageUris?.firstOrNull()?.toString()
-
-                state.userMessageId = repository.sendUserMessage(sessionId, content, finalImagePath)
-
-                if (repository.getMessageCount(sessionId) == 1) {
-                    repository.updateSessionTitle(sessionId, content.ifEmpty { "[图片]" })
+                if (attachments.isNotEmpty() || legacyImages.isNotEmpty()) {
+                    updateStreamingStatusText(state, "正在准备工作区附件")
+                    val legacyAttachments = withContext(Dispatchers.IO) {
+                        legacyImages.map { ChatWorkspaceAttachments.describe(application, it, knownImage = true) }
+                    }
+                    val inputAttachments = (attachments + legacyAttachments).distinctBy { it.uri }
+                    val saved = archiveInputAttachments(state, message, inputAttachments)
+                    if (!saved && content.isBlank() && turnImages.isEmpty()) {
+                        if (state.userMessagePersisted) {
+                            addFinalAssistantMessage(state, "附件保存失败，请重新选择文件后再发送。")
+                        }
+                        return@launch
+                    }
                 }
 
-                respondToUserMessage(state, config, content, exportPdf) {
-                    loadImageBase64List(imagePath, imageUris)
+                updateStreamingStatusText(state, "正在准备本轮任务")
+                recordExplicitMemory(message)
+                respondToUserMessage(state, config, message, exportPdf) {
+                    if (turnImages.isNotEmpty()) updateStreamingStatusText(state, "正在读取图片")
+                    loadImageBase64List(imageUris = turnImages)
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.util.Log.e("ManTouChat", "Failed to process session $sessionId", error)
+                if (!state.userMessagePersisted) _errorMessage.value = "消息发送失败，请重试。"
             } finally {
                 if (!state.isServiceOwned) {
                     finishStreamingState(state)
                 }
             }
         }
+    }
+
+    private suspend fun archiveInputAttachments(
+        state: StreamingSessionState,
+        message: String,
+        attachments: List<ChatInputAttachment>
+    ): Boolean {
+        val paths = mutableListOf<String>()
+        val failures = mutableListOf<String>()
+        try {
+            val status = if (persistentLinux) "正在保存附件到 Linux 工作区" else "正在保存附件到工作区"
+            for ((index, attachment) in attachments.withIndex()) {
+                updateStreamingStatusText(state, "$status（${index + 1}/${attachments.size}）")
+                try {
+                    paths += saveAttachment(application, attachment, persistentLinux)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    failures += "${attachment.displayName.take(60)}（${error.message?.take(100) ?: "无法保存"}）"
+                }
+            }
+        } finally {
+            if (paths.isNotEmpty()) {
+                val storedMessage = buildString {
+                    append(message)
+                    append("\n\n工作区附件\n")
+                    paths.forEach { appendLine("- `$it`") }
+                }.trimEnd()
+                withContext(NonCancellable) {
+                    state.userMessageId?.let { repository.updateMessageContent(it, storedMessage) }
+                    _workspaceAttachmentsSaved.value = Unit
+                }
+            }
+        }
+        if (failures.isNotEmpty()) {
+            _errorMessage.value = "工作区附件保存失败\n${failures.joinToString("、", limit = 3)}"
+        }
+        return paths.isNotEmpty()
     }
 
     private suspend fun loadImageBase64List(
@@ -565,10 +654,6 @@ class ChatSessionRuntime internal constructor(
         exportPdf: Boolean,
         images: suspend () -> List<String>
     ) {
-        if (exportPdf || config != null) {
-            state.execution.record("接收消息", "已保存本轮输入")
-            addStreamingPlaceholder(state, "正在准备本轮任务", useLoadingLayout = true)
-        }
         if (exportPdf) {
             exportCurrentChatPdf(state)
         } else if (config != null) {
@@ -594,6 +679,7 @@ class ChatSessionRuntime internal constructor(
 
         val requestsNewApp = AppIntentDetector.requestsNewApp(content)
         val startingNewAppAtRoot = state.workspacePath == null && requestsNewApp
+        if (persistentLinux || state.workspacePath != null) updateStreamingStatusText(state, "正在检查工作区")
         val checkpoint = withContext(Dispatchers.IO) {
             checkpoints.read(state.sessionId, state.checkpointWorkspaceKey)?.takeUnless { it.completed }
         }
@@ -630,7 +716,7 @@ class ChatSessionRuntime internal constructor(
         }
 
         val routing = state.execution.start("判断任务类型", "检查是否需要生成或修改应用")
-        publishStreamingPlaceholder(state)
+        updateStreamingStatusText(state, "正在判断任务类型")
         val isAppIntent = withContext(Dispatchers.IO) {
             AppIntentDetector.isAppGenerationIntent(
                 context = application,
@@ -2182,6 +2268,12 @@ class ChatSessionRuntime internal constructor(
         }
         val diskScope = (state.workspacePath?.takeUnless { AppIntentDetector.isAgentConfigurationRequest(content) }
             ?: LinuxWorkspaceDisk.ROOT).takeIf { persistentLinux }
+        if (editsFiles && research.downloads.isNotEmpty()) {
+            updateStreamingStatusText(
+                state,
+                if (diskScope == null) "正在保存搜索图片到工作区" else "正在保存搜索图片到 Linux 工作区"
+            )
+        }
         val researchContext = when {
             !editsFiles -> research.chatContext()
             diskScope == null -> research.install { workspaces.searchAssetRoot(state.workspacePath) }
@@ -2195,10 +2287,11 @@ class ChatSessionRuntime internal constructor(
                 }
             }
         }
-        clearReconnectStatus(state)
+        if (editsFiles || persistentLinux) updateStreamingStatusText(state, "正在读取工作区配置")
         val agentPrompt = withContext(Dispatchers.IO) {
             AgentWorkspace.buildSystemPrompt(application)
         }
+        clearReconnectStatus(state)
         val canRunLinux = diskScope != null && LinuxWorkspaceSettings.enabled(application)
         val executionRequested = diskScope != null && AppIntentDetector.isLinuxExecutionRequest(content)
         if (executionRequested && !canRunLinux) {
@@ -2219,7 +2312,15 @@ class ChatSessionRuntime internal constructor(
                 append(researchContext.prompt)
             }
         }
-        val apiMessages = buildApiMessages(historyMessages, systemPrompt, imageBase64List) +
+        val conversation = buildApiMessages(historyMessages, systemPrompt, imageBase64List)
+        val cacheThroughMessageIndex = conversation.indexOfLast { message ->
+            message.role != "system" && when (val body = message.content) {
+                is String -> body.isNotBlank()
+                is List<*> -> body.filterIsInstance<ContentPart>().any { it.type == "text" && !it.text.isNullOrBlank() }
+                else -> false
+            }
+        }.takeIf { it >= 0 }
+        val apiMessages = conversation +
             listOfNotNull(turnContext.takeIf(String::isNotEmpty)?.let { ApiMessage(ChatMessage.ROLE_USER, it) })
 
         val request = ChatRequest(
@@ -2228,7 +2329,9 @@ class ChatSessionRuntime internal constructor(
             stream = true,
             maxTokens = ContextLimitStore.getChatOutputLimit(application),
             allowLowerOutputLimit = true,
-            cacheSystemPrompt = true
+            cacheSystemPrompt = true,
+            cacheThroughMessageIndex = cacheThroughMessageIndex,
+            diagnosticContext = ApiDiagnosticContext(runId = "session-${state.sessionId}", operation = "chat.reply")
         )
 
         collectChatStreamWithReconnect(
@@ -3091,6 +3194,7 @@ class ChatSessionRuntime internal constructor(
     }
 
     private fun publishStreamingPlaceholder(state: StreamingSessionState) {
+        if (streamingStates[state.sessionId] !== state) return
         val placeholder = state.placeholder?.copy(executionDetails = state.execution.snapshot(state.userMessageId)) ?: return
         state.placeholder = placeholder
         if (_currentSessionId.value != state.sessionId) return
@@ -3202,7 +3306,9 @@ class ChatSessionRuntime internal constructor(
     }
 
     override fun stopStreaming() {
-        _currentSessionId.value?.let { cancelStreaming(it, persistFallback = true) }
+        val sessionId = _currentSessionId.value
+        if (sessionId == null) newSessionSendJob?.cancel()
+        else cancelStreaming(sessionId, persistFallback = true)
     }
 
     private fun cancelStreaming(sessionId: Long, persistFallback: Boolean = false) {
@@ -3264,6 +3370,7 @@ class ChatSessionRuntime internal constructor(
         persistFallback: Boolean = false,
         includeServiceOwned: Boolean = true
     ) {
+        newSessionSendJob?.cancel()
         streamingStates.keys.toList().forEach { sessionId ->
             if (!includeServiceOwned && streamingStates[sessionId]?.isServiceOwned == true) {
                 return@forEach
@@ -3276,13 +3383,18 @@ class ChatSessionRuntime internal constructor(
         stopAppGenerationProgressHeartbeat(state)
         state.isGeneratingApp = false
         if (streamingStates[state.sessionId] === state) {
-            persistFallbackIfNeeded(state)
-            streamingStates.remove(state.sessionId)
-            state.streamingContent.clear()
-            state.thinkingContent.clear()
-            state.reconnectPrefixPending = ""
-            removeStreamingPlaceholder(state)
-            updateSessionLoadingIndicators()
+            try {
+                persistFallbackIfNeeded(state)
+            } finally {
+                if (streamingStates[state.sessionId] === state) {
+                    streamingStates.remove(state.sessionId)
+                    state.streamingContent.clear()
+                    state.thinkingContent.clear()
+                    state.reconnectPrefixPending = ""
+                    removeStreamingPlaceholder(state)
+                    updateSessionLoadingIndicators()
+                }
+            }
         }
     }
 
@@ -3294,7 +3406,7 @@ class ChatSessionRuntime internal constructor(
             .toSet()
         val runningIds = streamingStates.keys + serviceRunningIds
         _runningSessionIds.value = runningIds
-        _isLoading.value = _currentSessionId.value?.let { it in runningIds } == true
+        _isLoading.value = _currentSessionId.value?.let { it in runningIds } ?: (newSessionSendJob != null)
         _isGeneratingApp.value = streamingStates.values.any { it.isGeneratingApp } ||
             serviceRunningIds.isNotEmpty()
     }
@@ -3332,20 +3444,36 @@ class ChatSessionRuntime internal constructor(
     private fun createNewSessionAndSendMessage(
         content: String,
         imagePath: String?,
-        imageUris: List<Uri>?
+        imageUris: List<Uri>?,
+        attachments: List<ChatInputAttachment>
     ) {
-        messagesJob?.cancel()
-        sessionScope.launch {
-            val sessionId = repository.createSession(content.ifEmpty { "[图片]" })
-            _selectedWorkspace.value = null
-            _currentSessionId.value = sessionId
-            _messages.value = emptyList()
-            currentTokenUsageSessionId = sessionId
-            _currentSessionTokenUsage.value = SessionTokenUsage()
-            loadMessages(sessionId)
-            delay(100)
-            sendMessage(content, imagePath, imageUris)
+        if (newSessionSendJob != null) return
+        val job = sessionScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val sessionId = repository.createSession(content.ifEmpty { "[附件]" })
+                if (_currentSessionId.value == null) {
+                    messagesJob?.cancel()
+                    _selectedWorkspace.value = null
+                    _currentSessionId.value = sessionId
+                    _messages.value = emptyList()
+                    currentTokenUsageSessionId = sessionId
+                    _currentSessionTokenUsage.value = SessionTokenUsage()
+                    loadMessages(sessionId)
+                }
+                sendMessageInSession(sessionId, content, imagePath, imageUris, attachments)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.util.Log.e("ManTouChat", "Failed to create chat session", error)
+                _errorMessage.value = "无法新建对话，请重试。"
+            } finally {
+                newSessionSendJob = null
+                updateSessionLoadingIndicators()
+            }
         }
+        newSessionSendJob = job
+        updateSessionLoadingIndicators()
+        job.start()
     }
 
     private suspend fun resolveActiveChatConfig(): ChatCallConfig? {
@@ -3422,6 +3550,7 @@ class ChatSessionRuntime internal constructor(
                 _messages.value = emptyList()
                 currentTokenUsageSessionId = null
                 _currentSessionTokenUsage.value = SessionTokenUsage()
+                updateSessionLoadingIndicators()
             }
         }
     }
@@ -3468,6 +3597,9 @@ class ChatSessionRuntime internal constructor(
 
             val state = StreamingSessionState(editedMessage.sessionId, workspaceForSession(editedMessage.sessionId))
             streamingStates[editedMessage.sessionId] = state
+            state.userMessageId = editedMessage.messageId
+            state.execution.record("接收消息", "已保存本轮输入")
+            addStreamingPlaceholder(state, "正在准备本轮任务", useLoadingLayout = false)
             updateSessionLoadingIndicators()
 
             state.job = sessionScope.launch {
@@ -3476,10 +3608,10 @@ class ChatSessionRuntime internal constructor(
                 try {
                     recordExplicitMemory(content)
 
-                    state.userMessageId = editedMessage.messageId
                     val exportPdf = persistentLinux && ChatPdfExport.requestedBy(content)
                     val config = if (exportPdf) null else resolveActiveChatConfig()
                     respondToUserMessage(state, config, content, exportPdf) {
+                        if (editedMessage.imagePath != null) updateStreamingStatusText(state, "正在读取图片")
                         loadImageBase64List(imagePath = editedMessage.imagePath)
                     }
                 } finally {
@@ -3492,7 +3624,7 @@ class ChatSessionRuntime internal constructor(
     }
 
     override fun deleteAllSessions() {
-        val jobs = streamingStates.values.mapNotNull { it.serviceJob ?: it.job }
+        val jobs = streamingStates.values.mapNotNull { it.serviceJob ?: it.job } + listOfNotNull(newSessionSendJob)
         cancelAllStreaming()
         sessionScope.launch {
             jobs.forEach { it.join() }
@@ -3505,11 +3637,12 @@ class ChatSessionRuntime internal constructor(
             currentTokenUsageSessionId = null
             _currentSessionTokenUsage.value = SessionTokenUsage()
             _generateTaskStates.value = emptyMap()
+            updateSessionLoadingIndicators()
         }
     }
 
     override fun clearCurrentSession() {
-        _currentSessionId.value?.let { cancelStreaming(it, persistFallback = true) }
+        stopStreaming()
         _currentSessionId.value = null
         _selectedWorkspace.value = null
         _messages.value = emptyList()

@@ -60,6 +60,7 @@ class StreamingApiServiceTest {
 
     @Test
     fun lengthTerminationReportsTruncationInsteadOfSuccess() = runBlocking {
+        ApiLogStore.clear()
         val metrics = AtomicReference<StreamRequestMetrics>()
         val events = collectOpenAiSse(
             """
@@ -76,6 +77,9 @@ class StreamingApiServiceTest {
         assertTrue(events.filterIsInstance<StreamingApiService.StreamEvent.Error>().single().message.contains("响应已截断"))
         assertFalse(events.any { it is StreamingApiService.StreamEvent.Done })
         assertEquals(StreamRequestMetrics(4096, "length", 100, 4096, 4196, 1024, 60, 25), metrics.get())
+        val log = ApiLogStore.entries.value.single()
+        assertEquals(60.0, log.cacheHitPercent)
+        assertEquals(1024L, log.reasoningTokens)
     }
 
     @Test
@@ -95,6 +99,8 @@ class StreamingApiServiceTest {
         val log = ApiLogStore.entries.value.single()
         assertEquals(64L, log.cachedInputTokens)
         assertEquals(25L, log.cacheWriteInputTokens)
+        assertEquals(100L, log.inputTokens)
+        assertEquals(64.0, log.cacheHitPercent)
         assertEquals(ModelTokenUsage(100, 7, 107, estimated = false), tokenUsage.get())
     }
 
@@ -104,7 +110,7 @@ class StreamingApiServiceTest {
         val tokenUsage = AtomicReference<ModelTokenUsage>()
         collectOpenAiSse(
             """
-            data: {"choices":[],"usage":{"prompt_tokens":100,"prompt_cache_hit_tokens":64,"prompt_cache_miss_tokens":36,"completion_tokens":7,"total_tokens":107}}
+            data: {"choices":[],"usage":{"prompt_cache_hit_tokens":64,"prompt_cache_miss_tokens":36,"completion_tokens":7,"total_tokens":107}}
 
             data: [DONE]
 
@@ -115,6 +121,7 @@ class StreamingApiServiceTest {
         val log = ApiLogStore.entries.value.single()
         assertEquals(64L, log.cachedInputTokens)
         assertNull(log.cacheWriteInputTokens)
+        assertEquals(100L, log.inputTokens)
         assertEquals(ModelTokenUsage(100, 7, 107, estimated = false), tokenUsage.get())
     }
 
@@ -138,6 +145,8 @@ class StreamingApiServiceTest {
         val log = ApiLogStore.entries.value.single()
         assertEquals(1000L, log.cachedInputTokens)
         assertEquals(400L, log.cacheWriteInputTokens)
+        assertEquals(1420L, log.inputTokens)
+        assertEquals(100_000.0 / 1420, log.cacheHitPercent)
         assertEquals(ModelTokenUsage(1420, 12, 1432, estimated = false), tokenUsage.get())
     }
 

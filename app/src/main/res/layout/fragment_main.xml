@@ -56,13 +56,12 @@
 
                 <FrameLayout
                     android:id="@+id/appBarCapsule"
+                    style="@style/Widget.ManTou.Capsule"
                     android:layout_width="118dp"
                     android:layout_height="38dp"
                     android:layout_gravity="center"
-                    android:background="@drawable/bg_glass_capsule"
                     android:clipChildren="false"
                     android:clipToPadding="false"
-                    android:elevation="8dp"
                     android:padding="3dp">
 
                     <View
@@ -140,25 +139,27 @@
 
             <ImageButton
                 android:id="@+id/ivMenu"
+                style="@style/Widget.ManTou.Capsule"
                 android:layout_width="38dp"
                 android:layout_height="38dp"
                 android:layout_gravity="start|center_vertical"
-                android:background="@drawable/bg_glass_circle"
                 android:contentDescription="菜单"
-                android:foreground="?attr/selectableItemBackgroundBorderless"
+                android:clipToOutline="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:padding="10dp"
                 android:scaleType="center"
                 android:src="@drawable/ic_appbar_menu"
-                android:tint="@color/mt_text_secondary" />
+                android:tint="@color/mt_text_primary" />
 
             <ImageButton
                 android:id="@+id/newChat"
+                style="@style/Widget.ManTou.Capsule"
                 android:layout_width="38dp"
                 android:layout_height="38dp"
                 android:layout_gravity="end|center_vertical"
-                android:background="@drawable/bg_glass_circle"
                 android:contentDescription="新建会话"
-                android:foreground="?attr/selectableItemBackgroundBorderless"
+                android:clipToOutline="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:padding="7dp"
                 android:scaleType="center"
                 android:src="@drawable/ic_appbar_new_chat"

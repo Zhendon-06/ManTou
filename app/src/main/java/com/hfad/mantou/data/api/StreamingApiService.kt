@@ -254,6 +254,7 @@ object StreamingApiService {
                     }
                     tokenUsage.reportMetrics()
                     tokenUsage.reportIfConsumed(streamStarted)
+                    recordStreamUsage()
                     lengthError?.let { trySendBlocking(it) }
                     if (sawDone) {
                         markStreamCompleted()
@@ -273,14 +274,30 @@ object StreamingApiService {
                 }
             }
 
+            private fun recordStreamUsage() {
+                val requestTrace = trace ?: return
+                val input = tokenUsage.totalInputTokens()
+                if (input == null && tokenUsage.providerOutputTokens == null &&
+                    tokenUsage.providerReasoningTokens == null && tokenUsage.providerCachedInputTokens == null &&
+                    tokenUsage.providerCacheWriteInputTokens == null
+                ) return
+                ApiLogStore.update(requestTrace.id) { entry ->
+                    entry.copy(
+                        inputTokens = input,
+                        outputTokens = tokenUsage.providerOutputTokens,
+                        reasoningTokens = tokenUsage.providerReasoningTokens,
+                        cachedInputTokens = tokenUsage.providerCachedInputTokens,
+                        cacheWriteInputTokens = tokenUsage.providerCacheWriteInputTokens
+                    )
+                }
+            }
+
             private fun markStreamCompleted() {
                 val requestTrace = trace ?: return
                 ApiLogStore.update(requestTrace.id) { entry ->
                     entry.copy(
                         durationMs = System.currentTimeMillis() - requestTrace.startedAtMs,
                         responseBody = "(流式响应已完成，正文未保留)",
-                        cachedInputTokens = tokenUsage.providerCachedInputTokens,
-                        cacheWriteInputTokens = tokenUsage.providerCacheWriteInputTokens,
                         streamCompleted = true,
                         canceled = false
                     )
@@ -413,14 +430,18 @@ object StreamingApiService {
                 ?.takeIf { it.isJsonObject }
                 ?.asJsonObject
                 ?.let { usage ->
-                    val promptDetails = usage.objectValue("prompt_tokens_details")
+                    val promptDetails = usage.objectValue("prompt_tokens_details") ?: usage.objectValue("input_tokens_details")
+                    val cached = promptDetails?.longValue("cached_tokens")
+                        ?: usage.longValue("prompt_cache_hit_tokens")
                     tokenUsage.updateProviderUsage(
-                        inputTokens = usage.longValue("prompt_tokens", "input_tokens"),
+                        inputTokens = usage.longValue("prompt_tokens", "input_tokens")
+                            ?: usage.longValue("prompt_cache_miss_tokens")?.let { missed ->
+                                cached?.let { it + missed }
+                            },
                         outputTokens = usage.longValue("completion_tokens", "output_tokens"),
                         totalTokens = usage.longValue("total_tokens"),
                         reasoningTokens = usage.objectValue("completion_tokens_details")?.longValue("reasoning_tokens"),
-                        cachedInputTokens = promptDetails?.longValue("cached_tokens")
-                            ?: usage.longValue("prompt_cache_hit_tokens"),
+                        cachedInputTokens = cached,
                         cacheWriteInputTokens = promptDetails?.longValue("cache_write_tokens")
                     )
                 }
@@ -531,9 +552,11 @@ object StreamingApiService {
         private var outputCharacterCount = 0
         private val reported = AtomicBoolean(false)
         private var providerInputTokens: Long? = null
-        private var providerOutputTokens: Long? = null
+        var providerOutputTokens: Long? = null
+            private set
         private var providerTotalTokens: Long? = null
-        private var providerReasoningTokens: Long? = null
+        var providerReasoningTokens: Long? = null
+            private set
         var providerCachedInputTokens: Long? = null
             private set
         var providerCacheWriteInputTokens: Long? = null
@@ -593,7 +616,7 @@ object StreamingApiService {
             )
         }
 
-        private fun totalInputTokens(): Long? = providerInputTokens?.let { input ->
+        fun totalInputTokens(): Long? = providerInputTokens?.let { input ->
             if (providerInputExcludesCache) {
                 input + (providerCachedInputTokens ?: 0L) + (providerCacheWriteInputTokens ?: 0L)
             } else input

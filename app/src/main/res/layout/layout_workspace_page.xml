@@ -10,10 +10,10 @@
 
     <LinearLayout
         android:id="@+id/workspacePathBar"
+        style="@style/Widget.ManTou.Capsule"
         android:layout_width="0dp"
         android:layout_height="50dp"
         android:layout_marginTop="20dp"
-        android:background="@drawable/bg_glass_capsule"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="14dp"
@@ -26,7 +26,8 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:contentDescription="@null"
-            android:src="@drawable/ic_folder_outline" />
+            android:src="@drawable/ic_folder_outline"
+            android:tint="@color/mt_dialog_secondary" />
 
         <TextView
             android:id="@+id/tvWorkspacePath"

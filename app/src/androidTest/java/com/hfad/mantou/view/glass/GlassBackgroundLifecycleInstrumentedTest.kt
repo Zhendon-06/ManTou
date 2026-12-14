@@ -1,5 +1,6 @@
 package com.hfad.mantou.view.glass
 
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
@@ -17,7 +18,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class GlassBackgroundLifecycleInstrumentedTest {
     @Test
-    fun temporaryWindowDetachKeepsNativeGlassBackgrounds() {
+    fun temporaryWindowDetachKeepsDrawerAndWhiteCapsules() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             instrumentation.waitForIdleSync()
@@ -28,6 +29,11 @@ class GlassBackgroundLifecycleInstrumentedTest {
                 val capsule = activity.findViewById<View>(R.id.appBarCapsule)
                 drawerBackground = drawerMenu.background as GradientDrawable
                 capsuleBackground = capsule.background as GradientDrawable
+                for (id in listOf(R.id.appBarCapsule, R.id.ivMenu, R.id.newChat)) {
+                    val control = activity.findViewById<View>(id)
+                    assertEquals(Color.WHITE, (control.background as GradientDrawable).color?.defaultColor)
+                    assertTrue(control.elevation > 0f)
+                }
             }
             repeat(3) {
                 scenario.onActivity { activity ->

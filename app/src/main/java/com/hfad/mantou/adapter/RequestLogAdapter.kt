@@ -90,8 +90,15 @@ class RequestLogAdapter : ListAdapter<ApiLogEntry, RequestLogAdapter.VH>(DIFF) {
                     entry.runId?.let { append("Harness runId: $it\n") }
                     entry.operation?.let { append("操作: $it\n") }
                     entry.iteration?.let { append("代码轮次: $it\n") }
-                    entry.cachedInputTokens?.let { append("缓存命中: $it token\n") }
-                    entry.cacheWriteInputTokens?.let { append("写入缓存: $it token\n") }
+                    entry.inputTokens?.let { appendLine("输入用量：$it token") }
+                    entry.cachedInputTokens?.let { cached ->
+                        append("缓存命中：$cached token")
+                        entry.cacheHitPercent?.let { append("（%.1f%%）".format(it)) }
+                        appendLine()
+                    }
+                    entry.cacheWriteInputTokens?.let { appendLine("写入缓存：$it token") }
+                    entry.outputTokens?.let { appendLine("输出用量：$it token") }
+                    entry.reasoningTokens?.let { appendLine("其中推理：$it token") }
                     if (isNotEmpty()) append('\n')
                     if (entry.errorMessage != null) {
                         append("错误: ${entry.errorMessage}\n\n")

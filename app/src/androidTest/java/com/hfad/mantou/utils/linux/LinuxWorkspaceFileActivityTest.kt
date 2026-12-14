@@ -2,17 +2,25 @@ package com.hfad.mantou.utils.linux
 
 import android.app.Activity
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.EditText
 import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.appcompat.widget.Toolbar
+import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hfad.mantou.R
 import com.hfad.mantou.view.LinuxWorkspaceFileActivity
+import com.hfad.mantou.view.workspaceFileMimeType
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
@@ -20,6 +28,28 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(AndroidJUnit4::class)
 class LinuxWorkspaceFileActivityTest {
+    @Test
+    fun missingExternalViewerLeavesTheExportActionAvailable() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "viewer-test.xlsx"
+        val probe = Intent(Intent.ACTION_VIEW).setDataAndType(
+            Uri.parse("content://${context.packageName}.fileprovider/file"), workspaceFileMimeType(name)
+        )
+        assumeTrue(context.packageManager.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY)
+            .none { it.activityInfo.packageName != context.packageName })
+
+        ActivityScenario.launch<LinuxWorkspaceFileActivity>(
+            LinuxWorkspaceFileActivity.intentFor(context, "/linux/$name")
+        ).use { scenario ->
+            assertTrue(scenario.await { activity ->
+                val status = activity.findViewById<TextView>(R.id.fileStatusText)
+                val toolbar = activity.findViewById<Toolbar>(R.id.toolbar)
+                status.text.toString() == context.getString(R.string.linux_file_external_missing) &&
+                    toolbar.menu.children.any { it.title == context.getString(R.string.linux_file_export) && it.isEnabled }
+            })
+        }
+    }
+
     @Test
     fun filePageStartsWithProgressAndThenShowsContentOrRetry() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

@@ -21,4 +21,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "ManTou"
 include(":app")
+include(":core-database")
+include(":core-markdown")
 include(":tool-ksp")

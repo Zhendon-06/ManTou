@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.view.MenuItem
 import android.view.View
-import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,7 +40,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
-import java.util.Locale
 
 class LinuxWorkspaceFileActivity : AppCompatActivity() {
     private lateinit var binding: ActivityLinuxWorkspaceFileBinding
@@ -49,6 +47,7 @@ class LinuxWorkspaceFileActivity : AppCompatActivity() {
     private lateinit var mode: WorkspaceFileOpenMode
     private lateinit var saveAction: MenuItem
     private lateinit var exportAction: MenuItem
+    private lateinit var externalAction: MenuItem
     private var savedHash: String? = null
     private var pdfBytes: ByteArray? = null
     private var pdfPage = 0
@@ -92,7 +91,9 @@ class LinuxWorkspaceFileActivity : AppCompatActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
 
         val requested = intent.getStringExtra(EXTRA_PATH)
-        if (requested == null || !requested.startsWith("${LinuxWorkspaceDisk.ROOT}/")) {
+        if (requested == null || !requested.startsWith("${LinuxWorkspaceDisk.ROOT}/") ||
+            runCatching { LinuxWorkspaceDisk.relative(requested) }.isFailure
+        ) {
             showStatus(R.string.linux_file_invalid)
             return
         }
@@ -112,23 +113,42 @@ class LinuxWorkspaceFileActivity : AppCompatActivity() {
             setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
             setOnMenuItemClickListener { exportPicker.launch(workspaceFileExportIntent(name)); true }
         }
+        externalAction = binding.toolbar.menu.add(R.string.workspace_file_open_external).apply {
+            setOnMenuItemClickListener { openExternally(); true }
+        }
         if (mode == WorkspaceFileOpenMode.PDF) {
             previousPage = addPageAction(R.string.linux_file_previous_page, -1)
             nextPage = addPageAction(R.string.linux_file_next_page, 1)
         }
         binding.fileEditor.doAfterTextChanged { saveAction.isEnabled = savedHash != null }
-        binding.fileRetry.setOnClickListener { loadFile() }
-        if (mode == WorkspaceFileOpenMode.UNSUPPORTED) {
-            showStatus(R.string.linux_file_not_previewable)
-        } else {
-            exportAction.isEnabled = false
-            // Paint the destination and its progress indicator before starting the guest WebView.
-            binding.root.doOnPreDraw { binding.root.post { if (!isFinishing && !isDestroyed) loadFile() } }
+        binding.fileRetry.setOnClickListener {
+            if (mode == WorkspaceFileOpenMode.UNSUPPORTED) openExternally(fallback = true) else loadFile()
         }
+        binding.fileOpenExternal.setOnClickListener { openExternally(fallback = true) }
+        exportAction.isEnabled = false
+        externalAction.isEnabled = false
+        if (mode == WorkspaceFileOpenMode.UNSUPPORTED) {
+            if (savedInstanceState != null) {
+                exportAction.isEnabled = true
+                externalAction.isEnabled = true
+                showStatus(R.string.linux_file_external_prompt, external = true)
+            } else {
+                showStatus(R.string.linux_file_preparing_external, loading = true)
+                afterFirstDraw { openExternally(fallback = true) }
+            }
+        } else {
+            afterFirstDraw(::loadFile)
+        }
+    }
+
+    private fun afterFirstDraw(action: () -> Unit) {
+        // Paint the progress indicator before starting the guest WebView.
+        binding.root.doOnPreDraw { binding.root.post { if (!isFinishing && !isDestroyed) action() } }
     }
 
     private fun loadFile() {
         exportAction.isEnabled = false
+        externalAction.isEnabled = false
         showStatus(R.string.linux_file_opening, loading = true)
         lifecycleScope.launch {
             try {
@@ -139,9 +159,15 @@ class LinuxWorkspaceFileActivity : AppCompatActivity() {
                 } else if (mode == WorkspaceFileOpenMode.IMAGE) {
                     loadImage(bytes)
                 } else {
-                    val (text, hash) = withContext(Dispatchers.Default) {
-                        val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-                        text to WebProjectPaths.sha256(bytes)
+                    val (text, hash) = try {
+                        withContext(Dispatchers.Default) {
+                            val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+                            if ('\u0000' in text) throw CharacterCodingException()
+                            text to WebProjectPaths.sha256(bytes)
+                        }
+                    } catch (_: CharacterCodingException) {
+                        openExternally(bytes, fallback = true)
+                        return@launch
                     }
                     binding.fileEditor.setText(text)
                     savedHash = hash
@@ -152,9 +178,6 @@ class LinuxWorkspaceFileActivity : AppCompatActivity() {
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: CharacterCodingException) {
-                exportAction.isEnabled = true
-                showStatus(R.string.linux_file_not_text)
             } catch (_: Exception) {
                 showReadFailure(R.string.linux_file_read_error)
             }
@@ -214,7 +237,10 @@ class LinuxWorkspaceFileActivity : AppCompatActivity() {
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            showReadFailure(R.string.linux_file_pdf_error)
+            binding.fileImage.isVisible = false
+            previousPage.isVisible = false
+            nextPage.isVisible = false
+            openExternally(bytes, fallback = true)
         }
     }
 
@@ -232,7 +258,7 @@ class LinuxWorkspaceFileActivity : AppCompatActivity() {
                     isFirstResource: Boolean
                 ): Boolean {
                     binding.fileImage.isVisible = false
-                    showReadFailure(R.string.linux_file_image_error)
+                    openExternally(bytes, fallback = true)
                     return false
                 }
 
@@ -250,21 +276,53 @@ class LinuxWorkspaceFileActivity : AppCompatActivity() {
             }).into(binding.fileImage)
     }
 
-    private fun showStatus(message: Int, loading: Boolean = false, retry: Boolean = false) {
+    private fun openExternally(bytes: ByteArray? = null, fallback: Boolean = false) {
+        externalAction.isEnabled = false
+        binding.fileOpenExternal.isEnabled = false
+        if (fallback) showStatus(R.string.linux_file_preparing_external, loading = true)
+        lifecycleScope.launch {
+            try {
+                val opened = openWorkspaceFileExternally(this@LinuxWorkspaceFileActivity, path.substringAfterLast('/')) { file ->
+                    val data = bytes ?: LinuxWorkspaceDisk.read(applicationContext, path)
+                    withContext(Dispatchers.IO) { file.writeBytes(data) }
+                }
+                if (fallback) {
+                    val message = if (opened) R.string.linux_file_external_prompt else R.string.linux_file_external_missing
+                    showStatus(message, external = opened)
+                } else if (!opened) {
+                    Toast.makeText(this@LinuxWorkspaceFileActivity, R.string.workspace_file_no_external_app, Toast.LENGTH_SHORT).show()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (fallback) showReadFailure(R.string.linux_file_read_error)
+                else showErrorToast(R.string.workspace_file_external_error, error)
+            } finally {
+                if (fallback) exportAction.isEnabled = true
+                externalAction.isEnabled = true
+                binding.fileOpenExternal.isEnabled = true
+            }
+        }
+    }
+
+    private fun showStatus(message: Int, loading: Boolean = false, retry: Boolean = false, external: Boolean = false) {
         binding.fileStatusText.setText(message)
         binding.fileProgress.isVisible = loading
         binding.fileRetry.isVisible = retry
+        binding.fileOpenExternal.isVisible = external
         binding.fileStatus.isVisible = true
     }
 
     private fun showReadFailure(message: Int) {
         exportAction.isEnabled = true
+        externalAction.isEnabled = true
         showStatus(message, retry = true)
     }
 
     private fun showContent() {
         binding.fileStatus.isVisible = false
         exportAction.isEnabled = true
+        externalAction.isEnabled = true
     }
 
     private fun saveText() {
@@ -310,7 +368,6 @@ class LinuxWorkspaceFileActivity : AppCompatActivity() {
 internal fun workspaceFileExportIntent(name: String): Intent =
     Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
         addCategory(Intent.CATEGORY_OPENABLE)
-        type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase(Locale.ROOT))
-            ?: "application/octet-stream"
+        type = workspaceFileMimeType(name)
         putExtra(Intent.EXTRA_TITLE, name)
     }

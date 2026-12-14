@@ -86,6 +86,7 @@ class OnlineResearchTest {
         val result = find(research, "联网搜索文档", """{"web":["documentation"],"images":[]}""", forCode = false)
 
         assertTrue(result.pages.isEmpty())
+        assertTrue(result.chatContext().prompt.isEmpty())
         assertTrue(result.chatContext().footer.contains("免密钥额度受限"))
         assertTrue(result.chatContext().footer.contains("可稍后重试"))
     }
@@ -138,17 +139,17 @@ class OnlineResearchTest {
     }
 
     @Test
-    fun disabledSearchSkipsPlanningAndOfflineRequestsSkipExternalSearchAfterPlanning() = runBlocking {
+    fun disabledSearchAndExplicitOfflineRequestsSkipPlanning() = runBlocking {
         val research = OnlineResearch(fakeApi { error("Search should not run") })
         val off = research.find("联网查一下", OnlineSearchSettings(false, ""), false, CONFIG, "test", { error("No model call") })
         assertTrue(off.notices.single().contains("已关闭"))
         val progress = mutableListOf<ResearchProgress>()
         val optedOut = research.find(
             "做一个旅游网页，不要联网搜索", OnlineSearchSettings(true, "key"), true, CONFIG, "test",
-            { flowOf(StreamEvent.Content("""{"web":["travel page examples"],"images":[]}"""), StreamEvent.Done) },
+            { error("No model call for explicit offline requests") },
             onProgress = { progress += it }
         )
-        assertEquals(listOf(ResearchProgress.PLANNING), progress)
+        assertTrue(progress.isEmpty())
         assertTrue(optedOut.chatContext().prompt.isEmpty())
     }
 
@@ -171,6 +172,7 @@ class OnlineResearchTest {
         val followUp = research.find(
             "那 15 呢？", settings, false, CONFIG, "test",
             { request ->
+                assertTrue(request.disableDeepSeekThinking)
                 val input = JsonParser.parseString(request.messages.last().content as String).asJsonObject
                 assertEquals("那 15 呢？", input["currentRequest"].asString)
                 val history = input.getAsJsonArray("recentConversation")

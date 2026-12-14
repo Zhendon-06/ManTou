@@ -4,6 +4,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:clipChildren="false"
     android:background="@color/mt_background">
 
         <!-- 聊天列表 -->
@@ -23,6 +24,8 @@
         android:id="@+id/flGreeting"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:padding="16dp"
         android:visibility="visible"
         app:layout_constraintBottom_toBottomOf="@id/rvChat"
@@ -34,15 +37,17 @@
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
             android:gravity="center"
             android:orientation="vertical">
 
-            <ImageView
+            <com.hfad.mantou.view.WelcomeMascotView
                 android:id="@+id/ivGreeting"
                 android:layout_width="100dp"
                 android:layout_height="100dp"
-                android:contentDescription="@null"
-                android:src="@drawable/mantou" />
+                android:clickable="true"
+                android:contentDescription="@string/chat_welcome_mascot"
+                android:focusable="true" />
 
             <TextView
                 android:id="@+id/tvGreeting"
@@ -59,37 +64,41 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="center"
                 app:chipSpacingHorizontal="10dp"
                 app:singleLine="true">
 
                 <TextView
                     android:id="@+id/chipStartTask"
+                    style="@style/Widget.ManTou.Capsule"
                     android:layout_width="wrap_content"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_glass_capsule"
                     android:clickable="true"
+                    android:clipToOutline="true"
                     android:focusable="true"
-                    android:foreground="?attr/selectableItemBackgroundBorderless"
+                    android:foreground="?attr/selectableItemBackground"
                     android:gravity="center"
                     android:paddingHorizontal="22dp"
                     android:text="开始任务"
-                    android:textColor="@color/mt_primary_dark"
+                    android:textColor="@color/mt_text_primary"
                     android:textSize="14sp"
                     android:includeFontPadding="false" />
 
                 <TextView
                     android:id="@+id/chipLongTermMemory"
+                    style="@style/Widget.ManTou.Capsule"
                     android:layout_width="wrap_content"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_glass_capsule"
                     android:clickable="true"
+                    android:clipToOutline="true"
                     android:focusable="true"
-                    android:foreground="?attr/selectableItemBackgroundBorderless"
+                    android:foreground="?attr/selectableItemBackground"
                     android:gravity="center"
                     android:paddingHorizontal="22dp"
                     android:text="长期记忆"
-                    android:textColor="@color/mt_primary_dark"
+                    android:textColor="@color/mt_text_primary"
                     android:textSize="14sp"
                     android:includeFontPadding="false" />
             </com.google.android.material.chip.ChipGroup>
@@ -144,15 +153,15 @@
 
                 <TextView
                     android:id="@+id/tvGenerateCodeLanguage"
+                    style="@style/Widget.ManTou.Capsule.Small"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_generate_language_badge"
                     android:paddingStart="5dp"
                     android:paddingTop="1dp"
                     android:paddingEnd="5dp"
                     android:paddingBottom="1dp"
                     android:text="HTML"
-                    android:textColor="@color/mt_generate_accent"
+                    android:textColor="@color/mt_primary_dark"
                     android:textSize="8sp"
                     android:textStyle="bold" />
 
@@ -185,235 +194,13 @@
 
     </com.google.android.material.card.MaterialCardView>
 
-    <androidx.constraintlayout.widget.ConstraintLayout
-            android:id="@+id/inputContainer"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:background="@android:color/transparent"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintEnd_toEndOf="parent">
-
-            <LinearLayout
-                android:id="@+id/workspaceSelector"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:layout_marginEnd="8dp"
-                android:layout_marginBottom="6dp"
-                android:background="@drawable/bg_glass_capsule"
-                android:clickable="true"
-                android:elevation="8dp"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:gravity="center_vertical"
-                android:minHeight="48dp"
-                android:paddingHorizontal="14dp"
-                app:layout_constraintEnd_toStartOf="@+id/linuxShellButton"
-                app:layout_goneMarginEnd="16dp"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent">
-
-                <ImageView
-                    android:id="@+id/ivConversationWorkspace"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_folder_outline" />
-
-                <TextView
-                    android:id="@+id/tvConversationWorkspace"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="10dp"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="工作区 · 根目录"
-                    android:textColor="@color/mt_text_primary"
-                    android:textSize="14sp" />
-
-                <ImageView
-                    android:id="@+id/ivConversationWorkspaceChevron"
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_chevron_down" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@id/linuxShellButton"
-                android:layout_width="wrap_content"
-                android:layout_height="0dp"
-                android:layout_marginEnd="16dp"
-                android:background="@drawable/bg_glass_capsule"
-                android:clickable="true"
-                android:contentDescription="@string/linux_shell_title"
-                android:drawableStart="@drawable/ic_terminal"
-                android:drawablePadding="7dp"
-                android:drawableTint="@color/mt_text_primary"
-                android:elevation="8dp"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:gravity="center"
-                android:paddingHorizontal="12dp"
-                android:text="@string/linux_shell_short_title"
-                android:textColor="@color/mt_text_primary"
-                android:textSize="14sp"
-                android:visibility="gone"
-                app:layout_constraintBottom_toBottomOf="@id/workspaceSelector"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintTop_toTopOf="@id/workspaceSelector" />
-
-            <LinearLayout
-                android:id="@+id/inputCard"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:layout_marginBottom="12dp"
-                android:background="@drawable/bg_glass_panel"
-                android:orientation="vertical"
-                android:paddingStart="12dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="12dp"
-                android:paddingBottom="8dp"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/workspaceSelector">
-
-                <HorizontalScrollView
-                    android:id="@+id/selectedImageScroll"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
-                    android:clipToPadding="false"
-                    android:overScrollMode="never"
-                    android:scrollbars="none"
-                    android:visibility="gone">
-
-                    <LinearLayout
-                        android:id="@+id/selectedImageStrip"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="6dp" />
-                </HorizontalScrollView>
-
-                <EditText
-                    android:id="@+id/etInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@null"
-                    android:hint="输入消息"
-                    android:imeOptions="flagNoEnterAction"
-                    android:inputType="textMultiLine"
-                    android:maxLines="4"
-                    android:minHeight="40dp"
-                    android:paddingHorizontal="6dp"
-                    android:textColor="@color/mt_text_primary"
-                    android:textColorHint="@color/mt_text_muted"
-                    android:textSize="16sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="4dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageButton
-                        android:id="@+id/ivVoiceInput"
-                        android:layout_width="40dp"
-                        android:layout_height="match_parent"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="语音输入"
-                        android:padding="0dp"
-                        android:scaleType="center"
-                        android:src="@drawable/ic_composer_voice"
-                        app:tint="@color/mt_text_primary" />
-
-                    <FrameLayout
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="4dp"
-                        android:layout_marginEnd="4dp"
-                        android:layout_weight="1">
-
-                        <LinearLayout
-                            android:id="@+id/ivModelPicker"
-                            android:layout_width="wrap_content"
-                            android:layout_height="36dp"
-                            android:layout_gravity="start|center_vertical"
-                            android:background="@drawable/bg_chat_model_pill"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:foreground="?attr/selectableItemBackground"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingStart="6dp"
-                            android:paddingEnd="10dp">
-
-                            <ImageView
-                                android:id="@+id/ivActiveModelIcon"
-                                android:layout_width="26dp"
-                                android:layout_height="26dp"
-                                android:background="@drawable/bg_chat_model_icon"
-                                android:importantForAccessibility="no"
-                                android:padding="2dp"
-                                android:scaleType="fitCenter"
-                                android:src="@drawable/ic_model_picker" />
-
-                            <TextView
-                                android:id="@+id/tvActiveModel"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="6dp"
-                                android:ellipsize="end"
-                                android:maxLines="1"
-                                android:text="选择模型"
-                                android:textColor="@color/mt_text_primary"
-                                android:textSize="14sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
-                    </FrameLayout>
-
-                    <com.hfad.mantou.view.ContextProgressButton
-                        android:id="@+id/ivContextLimit"
-                        android:layout_width="40dp"
-                        android:layout_height="match_parent"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="上下文控制"
-                        android:padding="0dp" />
-
-                    <ImageButton
-                        android:id="@+id/ivAdd"
-                        android:layout_width="40dp"
-                        android:layout_height="match_parent"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="选择图片"
-                        android:padding="0dp"
-                        android:scaleType="center"
-                        android:src="@drawable/ic_composer_plus"
-                        app:tint="@color/mt_text_primary" />
-
-                    <ImageButton
-                        android:id="@+id/ivSend"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
-                        android:layout_marginStart="4dp"
-                        android:background="@drawable/bg_send_circle"
-                        android:contentDescription="发送"
-                        android:foreground="?attr/selectableItemBackgroundBorderless"
-                        android:padding="0dp"
-                        android:scaleType="center"
-                        android:src="@drawable/ic_send_up" />
-                </LinearLayout>
-            </LinearLayout>
-
-        </androidx.constraintlayout.widget.ConstraintLayout>
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/inputContainer"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

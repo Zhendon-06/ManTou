@@ -6,10 +6,12 @@
     <string name="linux_file_opening">正在从 Linux 读取文件…</string>
     <string name="linux_file_invalid">文件路径无效</string>
     <string name="linux_file_read_error">无法读取文件</string>
-    <string name="linux_file_not_text">此文件不是 UTF-8 文本，可以导出后打开。</string>
-    <string name="linux_file_not_previewable">此文件类型暂不支持预览，可以导出后打开。</string>
-    <string name="linux_file_image_error">无法预览这张图片</string>
-    <string name="linux_file_pdf_error">无法预览这份 PDF，可以导出后打开。</string>
+    <string name="workspace_file_open_external">用其他应用打开</string>
+    <string name="workspace_file_no_external_app">未找到能打开此文件的应用</string>
+    <string name="linux_file_external_prompt">请选择应用打开此文件，或导出文件。</string>
+    <string name="linux_file_external_missing">未找到能打开此文件的应用。你可以导出文件。</string>
+    <string name="linux_file_preparing_external">正在准备文件…</string>
+    <string name="workspace_file_external_error">无法打开文件：%1$s</string>
     <string name="linux_file_previous_page">上一页</string>
     <string name="linux_file_next_page">下一页</string>
     <string name="linux_file_pdf_page">第 %1$d 页，共 %2$d 页</string>

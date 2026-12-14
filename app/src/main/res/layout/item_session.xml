@@ -26,10 +26,10 @@
 
     <TextView
         android:id="@+id/tvSessionTaskType"
+        style="@style/Widget.ManTou.Capsule.Small"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
-        android:background="@drawable/bg_workspace_badge"
         android:paddingStart="7dp"
         android:paddingTop="2dp"
         android:paddingEnd="7dp"

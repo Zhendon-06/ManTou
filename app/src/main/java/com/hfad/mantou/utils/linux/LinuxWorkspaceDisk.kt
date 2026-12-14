@@ -33,7 +33,7 @@ internal object LinuxWorkspaceDisk {
     const val PAGE_COUNT = 65536
     const val MAX_PROJECT_BYTES = 32 * 1024 * 1024
     const val AGENT_DOCUMENT_MAX_BYTES = 256 * 1024
-    internal const val DEFAULTS_VERSION = 1
+    internal const val DEFAULTS_VERSION = 2
     private val gson = Gson()
     private val agentDocumentPaths = AgentWorkspace.Document.entries.map { it.path }.toSet()
 

@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.androidx.navigation.safe.args.kotlin)
     alias(libs.plugins.ksp)
 }
@@ -67,6 +68,7 @@ android {
     }
     buildFeatures {
         viewBinding = true
+        compose = true
     }
     androidResources {
         noCompress += "onnx"
@@ -74,26 +76,23 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-database"))
+    implementation(project(":core-markdown"))
     ksp(project(":tool-ksp"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.androidx.activity)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.animation.core)
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.navigation.fragment.ktx)
     implementation(libs.androidx.navigation.ui.ktx)
     implementation(libs.androidx.viewpager2)
     implementation(libs.androidx.cardview)
     implementation(libs.glide)
-    implementation(libs.markwon.core)
-    implementation(libs.markwon.strikethrough)
-    implementation(libs.markwon.tasklist)
-    implementation(libs.commonmark.tables)
-    
-    // Room
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
     
     // Retrofit & OkHttp
     implementation(libs.retrofit)

@@ -1,4 +1,4 @@
-package com.hfad.mantou.view.markdown
+package com.hfad.mantou.markdown
 
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -14,9 +14,7 @@ import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.widget.TextView
 import android.widget.Toast
-import com.hfad.mantou.R
-import com.hfad.mantou.utils.linux.LinuxWorkspaceAttachment
-import com.hfad.mantou.view.LinuxWorkspaceFileActivity
+import androidx.annotation.ColorRes
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
 import io.noties.markwon.MarkwonConfiguration
@@ -43,19 +41,29 @@ import org.commonmark.node.SoftLineBreak
 import org.commonmark.parser.Parser
 import kotlin.math.roundToInt
 
-internal fun createMarkdownRenderer(context: Context): Markwon = Markwon.builder(context)
+internal fun createMarkdownRenderer(
+    context: Context,
+    @ColorRes codeTextColor: Int,
+    @ColorRes codeBackgroundColor: Int,
+    resolveCustomLink: (String) -> ((Context) -> Unit)?
+): Markwon = Markwon.builder(context)
     .usePlugin(CorePlugin.create().hasExplicitMovementMethod(true))
     .usePlugin(StrikethroughPlugin.create())
     .usePlugin(TaskListPlugin.create(context))
-    .usePlugin(ChatMarkdownPlugin(context))
+    .usePlugin(SelectableMarkdownPlugin(context, codeTextColor, codeBackgroundColor, resolveCustomLink))
     .bufferType(TextView.BufferType.SPANNABLE)
     .fallbackToRawInputWhenEmpty(true)
     .build()
 
-private class ChatMarkdownPlugin(context: Context) : AbstractMarkwonPlugin() {
+private class SelectableMarkdownPlugin(
+    context: Context,
+    @ColorRes codeTextColor: Int,
+    @ColorRes codeBackgroundColor: Int,
+    private val resolveCustomLink: (String) -> ((Context) -> Unit)?
+) : AbstractMarkwonPlugin() {
     private val density = context.resources.displayMetrics.density
-    private val codeTextColor = context.getColor(R.color.mt_code_text)
-    private val codeBackgroundPaint = Paint().apply { color = context.getColor(R.color.mt_code_bg) }
+    private val codeForegroundColor = context.getColor(codeTextColor)
+    private val codeBackgroundPaint = Paint().apply { color = context.getColor(codeBackgroundColor) }
 
     override fun configureParser(builder: Parser.Builder) {
         builder.extensions(listOf(TablesExtension.create()))
@@ -114,7 +122,7 @@ private class ChatMarkdownPlugin(context: Context) : AbstractMarkwonPlugin() {
         visitor.builder().append(code)
         visitor.setSpans(
             start,
-            arrayOf<Any>(TypefaceSpan("monospace"), ForegroundColorSpan(codeTextColor))
+            arrayOf<Any>(TypefaceSpan("monospace"), ForegroundColorSpan(codeForegroundColor))
         )
     }
 
@@ -134,7 +142,7 @@ private class ChatMarkdownPlugin(context: Context) : AbstractMarkwonPlugin() {
         val linkFactory = LinkSpanFactory()
         builder.setFactory(Link::class.java) { configuration, props ->
             val destination = CoreProps.LINK_DESTINATION.require(props)
-            if (webUri(destination) != null || LinuxWorkspaceAttachment.pathFromLink(destination) != null) {
+            if (webUri(destination) != null || resolveCustomLink(destination) != null) {
                 linkFactory.getSpans(configuration, props)
             } else null
         }
@@ -142,8 +150,8 @@ private class ChatMarkdownPlugin(context: Context) : AbstractMarkwonPlugin() {
 
     override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
         builder.linkResolver { view, link ->
-            LinuxWorkspaceAttachment.pathFromLink(link)?.let { path ->
-                view.context.startActivity(LinuxWorkspaceFileActivity.intentFor(view.context, path))
+            resolveCustomLink(link)?.let { open ->
+                open(view.context)
                 return@linkResolver
             }
             val uri = webUri(link) ?: return@linkResolver

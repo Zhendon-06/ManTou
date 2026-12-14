@@ -19,6 +19,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hfad.mantou.R
 import com.hfad.mantou.databinding.ItemChatAssistantBinding
+import com.hfad.mantou.utils.linux.LinuxWorkspaceAttachment
+import com.hfad.mantou.view.LinuxWorkspaceFileActivity
 import com.hfad.mantou.view.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,6 +58,33 @@ class MarkdownTextViewTest {
                 assertEquals("主页", content.subSequence(content.getSpanStart(link), content.getSpanEnd(link)).toString())
                 assertTrue(content.contains("本地文件"))
             }
+        }
+    }
+
+    @Test
+    fun appOpensOnlyValidWorkspaceLinks() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = instrumentation.addMonitor(
+            LinuxWorkspaceFileActivity::class.java.name,
+            Instrumentation.ActivityResult(0, null),
+            true
+        )
+        try {
+            val attachment = LinuxWorkspaceAttachment.markdown("/linux/测试 文件.txt")
+            val invalid = "[无效路径](mantou-linux://file/downloads/note.txt)"
+            withMessage("$attachment\n\n$invalid") { scenario, view ->
+                scenario.onActivity {
+                    val content = view.text as Spanned
+                    val link = content.getSpans(0, content.length, ClickableSpan::class.java).single()
+                    val label = content.subSequence(content.getSpanStart(link), content.getSpanEnd(link))
+                    assertEquals("测试 文件.txt", label.toString())
+                    assertTrue(content.contains("无效路径"))
+                    link.onClick(view)
+                }
+                assertEquals(1, monitor.hits)
+            }
+        } finally {
+            instrumentation.removeMonitor(monitor)
         }
     }
 

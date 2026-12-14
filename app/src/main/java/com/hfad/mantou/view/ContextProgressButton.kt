@@ -47,12 +47,6 @@ class ContextProgressButton @JvmOverloads constructor(
         invalidate()
     }
 
-    fun setForegroundColor(color: Int) {
-        trackPaint.color = ColorUtils.setAlphaComponent(color, 72)
-        innerPaint.color = color
-        invalidate()
-    }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 

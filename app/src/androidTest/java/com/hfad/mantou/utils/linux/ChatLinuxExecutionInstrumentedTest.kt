@@ -1,9 +1,12 @@
 package com.hfad.mantou.utils.linux
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
 import android.text.Spanned
 import android.text.style.ClickableSpan
 import android.view.View
+import android.widget.EditText
 import android.widget.ImageView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,10 +22,12 @@ import com.hfad.mantou.data.preferences.ActiveModelStore
 import com.hfad.mantou.data.preferences.OnlineSearchSettingsStore
 import com.hfad.mantou.data.repository.ChatRepository
 import com.hfad.mantou.generation.ChatSessionRuntime
+import com.hfad.mantou.utils.ChatWorkspaceAttachments
 import com.hfad.mantou.utils.project.WebProjectPaths
 import com.hfad.mantou.view.LinuxWorkspaceFileActivity
 import com.hfad.mantou.view.MainActivity
 import com.hfad.mantou.view.markdown.MarkdownTextView
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
@@ -35,10 +40,159 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.nio.file.Files
 import java.util.concurrent.ConcurrentLinkedQueue
 
 @RunWith(AndroidJUnit4::class)
 class ChatLinuxExecutionInstrumentedTest {
+    @Test
+    fun firstSendHidesGreetingAndEntersChatImmediately() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val runtime = ChatSessionRuntime.get(app)
+        val repository = ChatRepository(AppDatabase.getDatabase(app).chatDao())
+        val userText = "帮我做个pdf吧，把咱们的对话保存进去"
+        var exportedPdf: String? = null
+        withContext(Dispatchers.Main) { runtime.clearCurrentSession() }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val greeting = activity.findViewById<View>(R.id.flGreeting)
+                    val sendButton = activity.findViewById<View>(R.id.ivSend)
+                    assertEquals(View.VISIBLE, greeting.visibility)
+                    activity.findViewById<EditText>(R.id.etInput).setText(userText)
+                    assertTrue(sendButton.performClick())
+                    assertEquals(View.GONE, greeting.visibility)
+                    assertEquals("停止请求", sendButton.contentDescription.toString())
+                }
+                val reply = withTimeout(120_000) {
+                    withContext(Dispatchers.Main) {
+                        var messages = runtime.messages.value.orEmpty()
+                        while (runtime.isLoading.value == true ||
+                            messages.none { it.role == ChatMessage.ROLE_ASSISTANT && !it.isStreaming }
+                        ) {
+                            delay(25)
+                            messages = runtime.messages.value.orEmpty()
+                        }
+                        assertEquals(userText, messages.first().content)
+                        messages.last { it.role == ChatMessage.ROLE_ASSISTANT && !it.isStreaming }.content
+                    }
+                }
+                exportedPdf = LinuxWorkspaceAttachment.splitMessage(reply).paths.single()
+                scenario.onActivity { activity ->
+                    assertEquals(View.GONE, activity.findViewById<View>(R.id.flGreeting).visibility)
+                    assertEquals("发送", activity.findViewById<View>(R.id.ivSend).contentDescription.toString())
+                }
+            }
+        } finally {
+            val session = withContext(Dispatchers.Main) {
+                runtime.currentSessionId.value.also { runtime.clearCurrentSession() }
+            }
+            exportedPdf?.let { LinuxWorkspaceDisk.request(app, "remove", it).requireSuccess() }
+            session?.let { repository.deleteSession(it) }
+        }
+        Unit
+    }
+
+    @Test
+    fun sendingMixedAttachmentsArchivesOriginalBytesAndKeepsImageInput() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val database = AppDatabase.getDatabase(app)
+        val repository = ChatRepository(database.chatDao())
+        val provider = database.providerDao().insertProvider(ProviderEntity(name = "Fixture", baseUrl = "https://localhost"))
+        val previousProvider = ActiveModelStore.getActiveProviderId(app)
+        val previousModel = ActiveModelStore.getActiveModelName(app)
+        val previousSearchSettings = OnlineSearchSettingsStore.load(app)
+        val scratch = Files.createTempDirectory(app.cacheDir.toPath(), "chat-attachments-").toFile()
+        val name = "attachment-${UUID.randomUUID()}"
+        val image = scratch.resolve("$name.PNG")
+        val document = scratch.resolve("$name.txt")
+        val secondDocument = scratch.resolve("second").apply { mkdir() }.resolve(document.name)
+        val imagePath = "/linux/image/${image.name}"
+        val filePath = "/linux/file/${document.name}"
+        val duplicatePath = "/linux/file/${name}_2.txt"
+        val requests = ConcurrentLinkedQueue<ChatRequest>()
+        val archiveStarted = CompletableDeferred<Unit>()
+        val releaseArchive = CompletableDeferred<Unit>()
+        val runtime = ChatSessionRuntime(app, saveAttachment = { context, attachment, persistentLinux ->
+            archiveStarted.complete(Unit)
+            releaseArchive.await()
+            ChatWorkspaceAttachments.save(context, attachment, persistentLinux)
+        }) { _, request ->
+            flow {
+                requests.add(request)
+                emit(StreamEvent.Content("附件已收到"))
+                emit(StreamEvent.Done)
+            }
+        }
+        try {
+            val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+            image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            document.writeText("原文")
+            secondDocument.writeText("同名文件的原文")
+            val attachments = listOf(image, document, secondDocument).map {
+                ChatWorkspaceAttachments.describe(app, Uri.fromFile(it))
+            }
+            assertEquals(listOf(true, false, false), attachments.map { it.isImage })
+            ActiveModelStore.setActive(app, provider, "fixture")
+            OnlineSearchSettingsStore.save(app, previousSearchSettings.copy(enabled = false))
+            val userText = "请读取 ${document.name}"
+            withContext(Dispatchers.Main) {
+                runtime.sendMessage(userText, attachments = attachments)
+                assertTrue(runtime.isLoading.value == true)
+            }
+            withTimeout(15_000) { archiveStarted.await() }
+            val session = withContext(Dispatchers.Main) { checkNotNull(runtime.currentSessionId.value) }
+            val pendingUser = repository.getMessagesBySessionIdOnce(session).single()
+            assertEquals(userText, pendingUser.content)
+            assertEquals(Uri.fromFile(image).toString(), pendingUser.imagePath)
+            withTimeout(15_000) {
+                withContext(Dispatchers.Main) {
+                    while (runtime.messages.value.orEmpty().none { it.messageId == pendingUser.messageId }) delay(20)
+                    val status = runtime.messages.value.orEmpty().last()
+                    assertTrue(status.showStatusLoader)
+                    assertEquals("正在保存附件到 Linux 工作区（1/3）", status.statusText)
+                }
+            }
+            assertTrue(requests.isEmpty())
+            releaseArchive.complete(Unit)
+            val messages = withTimeout(120_000) {
+                var current = repository.getMessagesBySessionIdOnce(session)
+                while (current.lastOrNull()?.role != ChatMessage.ROLE_ASSISTANT) {
+                    delay(100)
+                    current = repository.getMessagesBySessionIdOnce(session)
+                }
+                current
+            }
+            assertEquals(2, messages.size)
+            assertEquals(pendingUser.messageId, messages.first().messageId)
+            assertEquals(Uri.fromFile(image).toString(), messages.first().imagePath)
+            listOf(imagePath, filePath, duplicatePath).forEach { assertTrue(it in messages.first().content) }
+            assertTrue(image.readBytes().contentEquals(LinuxWorkspaceDisk.read(app, imagePath)))
+            assertEquals(document.readText(), LinuxWorkspaceDisk.read(app, filePath).decodeToString())
+            assertEquals(secondDocument.readText(), LinuxWorkspaceDisk.read(app, duplicatePath).decodeToString())
+            assertTrue(Gson().toJson(requests.single()).contains("data:image/jpeg;base64,"))
+        } finally {
+            val session = withContext(Dispatchers.Main) {
+                runtime.currentSessionId.value.also { runtime.clearCurrentSession() }
+            }
+            val entries = LinuxWorkspaceDisk.entries(app).map { it.path }.toSet()
+            listOf(imagePath, filePath, duplicatePath).filter { it in entries }.forEach {
+                LinuxWorkspaceDisk.request(app, "remove", it).requireSuccess()
+            }
+            if (previousProvider != null && previousModel != null) {
+                ActiveModelStore.setActive(app, previousProvider, previousModel)
+            } else {
+                ActiveModelStore.clear(app)
+            }
+            OnlineSearchSettingsStore.save(app, previousSearchSettings)
+            database.providerDao().deleteProvider(provider)
+            session?.let { repository.deleteSession(it) }
+            scratch.deleteRecursively()
+        }
+        Unit
+    }
+
     @Test
     fun chatRunsActionsAndExportsStoredConversation() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application

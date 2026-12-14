@@ -12,9 +12,9 @@
 
     <ImageView
         android:id="@+id/ivAvatar"
+        style="@style/Widget.ManTou.Capsule.Small"
         android:layout_width="36dp"
         android:layout_height="36dp"
-        android:background="@drawable/bg_glass_circle"
         android:contentDescription="@string/app_name"
         android:padding="6dp"
         android:src="@drawable/mantou"

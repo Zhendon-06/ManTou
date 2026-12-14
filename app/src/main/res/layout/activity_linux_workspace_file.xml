@@ -26,6 +26,7 @@
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:clipChildren="false"
         android:layout_weight="1">
 
         <EditText
@@ -56,6 +57,7 @@
             android:id="@+id/fileStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
             android:layout_gravity="center"
             android:gravity="center"
             android:orientation="vertical"
@@ -85,11 +87,20 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/fileRetry"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.ManTou.CapsuleButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:text="@string/linux_file_retry"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/fileOpenExternal"
+                style="@style/Widget.ManTou.CapsuleButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/workspace_file_open_external"
                 android:visibility="gone" />
 
         </LinearLayout>

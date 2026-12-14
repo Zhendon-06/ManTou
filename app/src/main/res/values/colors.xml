@@ -2,7 +2,7 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-    <color name="mt_background">#FAFBFF</color>
+    <color name="mt_background">#F6F6F4</color>
     <color name="mt_surface">#FFFFFF</color>
     <color name="mt_surface_soft">#F5F8FE</color>
     <color name="mt_surface_blue">#EAF3FF</color>
@@ -14,6 +14,7 @@
     <color name="mt_text_secondary">#7A8496</color>
     <color name="mt_text_muted">#9CA6B8</color>
     <color name="mt_outline">#E2E8F3</color>
+    <color name="mt_capsule_shadow">#A6242624</color>
     <color name="mt_glass_sheen">#66FFFFFF</color>
     <color name="mt_glass_tint">#2BC3D9F7</color>
     <color name="mt_glass_outline">#38617696</color>
@@ -26,7 +27,6 @@
     <color name="mt_code_bg">#EEF3FA</color>
     <color name="mt_code_text">#35506E</color>
     <color name="input_action_blue">#2C83D8</color>
-    <color name="input_send_bg">@color/mt_primary_soft</color>
     <color name="mt_generate_surface">#151923</color>
     <color name="mt_generate_surface_soft">#202635</color>
     <color name="mt_generate_code">#C7F9CC</color>

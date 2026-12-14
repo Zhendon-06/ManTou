@@ -14,6 +14,7 @@ import android.webkit.WebView
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -26,14 +27,17 @@ import com.hfad.mantou.R
 import com.hfad.mantou.data.ChatMessage
 import com.hfad.mantou.data.preferences.AppearanceSettingsStore
 import com.hfad.mantou.databinding.ItemChatAssistantBinding
+import com.hfad.mantou.databinding.ItemChatArtifactBinding
 import com.hfad.mantou.databinding.ItemChatLoadingBinding
 import com.hfad.mantou.databinding.ItemChatUserBinding
 import com.hfad.mantou.tool.impl.WebAppDeviceHost
 import com.hfad.mantou.utils.MantouWebViewRuntime
 import com.hfad.mantou.utils.WebProjectContentServer
+import com.hfad.mantou.utils.linux.LinuxWorkspaceAttachment
 import com.hfad.mantou.utils.project.WebAppProjectResolver
 import com.hfad.mantou.utils.project.WebAppProjectSnapshotKind
 import com.hfad.mantou.view.dialog.ImagePreviewDialog
+import com.hfad.mantou.view.LinuxWorkspaceFileActivity
 import com.hfad.mantou.view.markdown.MarkdownTextView
 import java.io.File
 
@@ -219,6 +223,7 @@ internal class ChatAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
         private var appWebView: WebView? = null
         private var statusAnimatorSet: AnimatorSet? = null
+        private var artifactPaths = emptyList<String>()
         private val executionRenderer = ChatExecutionRenderer(binding, expandedExecutionRows, collapsedExecutionGroups)
 
         init {
@@ -233,7 +238,7 @@ internal class ChatAdapter(
 
         fun bind(message: ChatMessage) {
             binding.tvAssistantStatus.setTextColor(effectiveMutedColor)
-            bindMarkdown(binding.tvMessage, message.content, effectiveTextColor)
+            bindResponse(message.content)
             bindImage(binding.ivImage, message.imagePath)
             bindStatus(message)
             bindExecution(message)
@@ -320,6 +325,7 @@ internal class ChatAdapter(
 
         fun unbind() {
             binding.tvMessage.clearMarkdown()
+            bindArtifacts(emptyList())
             executionRenderer.bind(null, 0, 0, 0f)
             statusAnimatorSet?.cancel()
             statusAnimatorSet = null
@@ -339,14 +345,37 @@ internal class ChatAdapter(
         }
 
         fun updateContent(message: ChatMessage) {
-            bindMarkdown(binding.tvMessage, message.content, effectiveTextColor)
+            bindResponse(message.content)
             bindStatus(message)
             bindExecution(message)
         }
 
+        private fun bindResponse(content: String) {
+            val response = LinuxWorkspaceAttachment.splitMessage(content)
+            bindMarkdown(binding.tvMessage, response.text, effectiveTextColor)
+            binding.tvMessage.isVisible = response.text.isNotBlank() && response.text != "\u200B"
+            bindArtifacts(response.paths)
+        }
+
+        private fun bindArtifacts(paths: List<String>) {
+            if (paths == artifactPaths) return
+            artifactPaths = paths
+            binding.artifactCards.removeAllViews()
+            binding.artifactCards.isVisible = paths.isNotEmpty()
+            val context = binding.root.context
+            val inflater = LayoutInflater.from(context)
+            for (path in paths) {
+                val card = ItemChatArtifactBinding.inflate(inflater, binding.artifactCards, false)
+                card.artifactName.text = path.substringAfterLast('/')
+                card.root.setOnClickListener {
+                    context.startActivity(LinuxWorkspaceFileActivity.intentFor(context, path))
+                }
+                binding.artifactCards.addView(card.root)
+            }
+        }
+
         private fun bindExecution(message: ChatMessage) {
             binding.tvAssistantStatus.text = if (message.isStreaming) "执行中" else "已处理"
-            binding.tvMessage.visibility = if (message.content.isBlank() || message.content == "\u200B") View.GONE else View.VISIBLE
             executionRenderer.bind(
                 message.executionDetails,
                 effectiveTextColor,

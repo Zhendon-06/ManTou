@@ -32,7 +32,9 @@ object AgentWorkspace {
         val fileName: String get() = path.substringAfterLast('/')
     }
 
-    internal val defaultDirectories = listOf(AGENT_DIR, MEMORY_DIR, TOOL_DOC_DIR, WEB_DIR, ConversationWorkspace.DIRECTORY)
+    internal val defaultDirectories = listOf(
+        AGENT_DIR, MEMORY_DIR, TOOL_DOC_DIR, WEB_DIR, ConversationWorkspace.DIRECTORY
+    ) + ChatWorkspaceAttachments.directories
     internal val initiallyExpandedDirectories = setOf(AGENT_DIR, MEMORY_DIR, ConversationWorkspace.DIRECTORY)
 
     internal fun defaultFiles(): Map<String, String> =
@@ -46,6 +48,7 @@ object AgentWorkspace {
         syncToolDocuments(context)
         agentDir(context).mkdirs()
         memoryDir(context).mkdirs()
+        ChatWorkspaceAttachments.directories.forEach { File(context.filesDir, it).mkdirs() }
 
         Document.entries.forEach { document ->
             val file = File(context.filesDir, document.path)

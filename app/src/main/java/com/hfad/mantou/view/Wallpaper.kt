@@ -1,11 +1,12 @@
 package com.hfad.mantou.view
 
-import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.widget.ImageView
+import androidx.core.content.ContextCompat
+import com.hfad.mantou.R
 
-/** Displays the custom wallpaper, with a solid white fallback. */
+/** Displays the custom wallpaper or the default warm gray canvas. */
 internal fun ImageView.showWallpaper(customUri: Uri?): Boolean {
     if (customUri != null && runCatching {
             setImageURI(customUri)
@@ -14,6 +15,6 @@ internal fun ImageView.showWallpaper(customUri: Uri?): Boolean {
     ) {
         return true
     }
-    setImageDrawable(ColorDrawable(Color.WHITE))
+    setImageDrawable(ColorDrawable(ContextCompat.getColor(context, R.color.mt_background)))
     return false
 }

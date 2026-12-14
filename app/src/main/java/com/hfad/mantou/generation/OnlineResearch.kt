@@ -97,7 +97,10 @@ internal data class ResearchFindings(
         }
     }
 
-    fun chatContext() = ResearchContext(context(emptyMap()), publishedNotes())
+    fun chatContext() = ResearchContext(
+        if (pages.isEmpty() && images.isEmpty()) "" else context(emptyMap()),
+        publishedNotes()
+    )
 
     private fun context(localPaths: Map<Long, String>, extraNotices: List<String> = emptyList()): String {
         val allNotices = notices + extraNotices
@@ -190,8 +193,9 @@ internal class OnlineResearch(private val api: OnlineSearchApi = OnlineSearchApi
         onProgress: suspend (ResearchProgress) -> Unit = {}
     ): ResearchFindings = coroutineScope {
         val offline = OFFLINE_REQUEST.containsMatchIn(requirement)
+        if (offline) return@coroutineScope ResearchFindings()
         if (!settings.enabled) {
-            val notices = if (!offline && SEARCH_WHILE_DISABLED.containsMatchIn(requirement)) {
+            val notices = if (SEARCH_WHILE_DISABLED.containsMatchIn(requirement)) {
                 listOf("联网搜索已关闭，可在「设置 → 联网搜索」开启。")
             } else emptyList()
             return@coroutineScope ResearchFindings(notices = notices)
@@ -199,7 +203,6 @@ internal class OnlineResearch(private val api: OnlineSearchApi = OnlineSearchApi
 
         onProgress(ResearchProgress.PLANNING)
         val queries = plan(requirement, history, forCode, config, diagnosticId, stream)
-        if (offline) return@coroutineScope ResearchFindings()
         if (queries == null) {
             return@coroutineScope ResearchFindings(notices = listOf("本轮未能完成联网判断，未执行搜索。"))
         }
@@ -255,6 +258,7 @@ internal class OnlineResearch(private val api: OnlineSearchApi = OnlineSearchApi
             stream = true,
             maxTokens = 1_024,
             reasoningEffort = config.webProjectReasoningEffort,
+            disableDeepSeekThinking = true,
             diagnosticContext = ApiDiagnosticContext(runId = diagnosticId, operation = "search.plan")
         )
         val output = StringBuilder()

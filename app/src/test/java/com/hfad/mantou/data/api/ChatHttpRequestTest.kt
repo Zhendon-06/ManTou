@@ -83,6 +83,42 @@ class ChatHttpRequestTest {
     }
 
     @Test
+    fun claudeCachesConversationTextBeforeImagesAndTemporaryTurnContext() {
+        val official = compatibleConfig.copy(
+            apiFormat = ProviderEntity.API_FORMAT_ANTHROPIC,
+            baseUrl = "https://api.anthropic.com"
+        )
+        val request = chatRequest.copy(
+            messages = chatRequest.messages + ApiMessage("user", "Search results for this turn"),
+            cacheSystemPrompt = true,
+            cacheThroughMessageIndex = 1
+        )
+        val messages = ChatHttpRequest.build(official, request).jsonBody().getAsJsonArray("messages")
+        val blocks = messages[0].asJsonObject.getAsJsonArray("content")
+        assertEquals("hello", blocks[0].asJsonObject["text"].asString)
+        assertEquals("ephemeral", blocks[0].asJsonObject.getAsJsonObject("cache_control")["type"].asString)
+        assertFalse(blocks[1].asJsonObject.has("cache_control"))
+        assertEquals("Search results for this turn", messages[1].asJsonObject["content"].asString)
+
+        val proxy = official.copy(baseUrl = "https://gateway.example")
+        val proxyJson = ChatHttpRequest.build(proxy, request).jsonBody()
+        assertFalse(proxyJson.toString().contains("cache_control"))
+        assertFalse(ChatHttpRequest.build(compatibleConfig, request).jsonBody().has("cacheThroughMessageIndex"))
+    }
+
+    @Test
+    fun officialDeepSeekUsesNonThinkingModeOnlyWhenRequestedForSupportedModels() {
+        val config = compatibleConfig.copy(baseUrl = "https://api.deepseek.com", model = "deepseek-v4-pro")
+        val planner = chatRequest.copy(disableDeepSeekThinking = true)
+        val json = ChatHttpRequest.build(config, planner).jsonBody()
+        assertEquals("disabled", json.getAsJsonObject("thinking")["type"].asString)
+        assertFalse(json.has("disableDeepSeekThinking"))
+        assertFalse(ChatHttpRequest.build(config, chatRequest).jsonBody().has("thinking"))
+        assertFalse(ChatHttpRequest.build(config.copy(model = "other-model"), planner).jsonBody().has("thinking"))
+        assertFalse(ChatHttpRequest.build(config.copy(baseUrl = "https://gateway.example"), planner).jsonBody().has("thinking"))
+    }
+
+    @Test
     fun streamingRetriesExplicitRejectionsWithoutChangingMessagesOrBudget() = runBlocking {
         val requests = mutableListOf<Request>()
         val client = mockClient(requests, listOf(
