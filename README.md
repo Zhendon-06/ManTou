@@ -1,71 +1,116 @@
-# ManTou · 馒头 AI
+<h1 align="center">
+  <img src="docs/readme/hero.webp" width="100%" alt="ManTou 馒头 AI。小米 15 真机上的聊天首页和生成的计算器">
+</h1>
 
-ManTou 是一款 Android 智能体应用。用自己的模型服务进行多轮对话，也可以用自然语言生成可运行的网页应用，在手机上预览、修改和使用。
+<p align="center">
+  ManTou 是一款 Android 智能体。接入自己的模型，在手机上对话、生成可交互的网页小应用，并用内置 Linux 工作区管理项目和运行脚本。
+</p>
 
-## 下载安装
+<p align="center">
+  <a href="https://github.com/Zhendon-06/ManTou/releases/download/v2.0.1/ManTou-v2.0.1.apk"><strong>下载 APK</strong></a>
+  &nbsp;·&nbsp; <a href="#真机演示">真机演示</a>
+  &nbsp;·&nbsp; <a href="#快速开始">快速开始</a>
+  &nbsp;·&nbsp; <a href="#使用场景">使用场景</a>
+</p>
 
-**[下载 ManTou v2.0.1（Android APK）](https://github.com/Zhendon-06/ManTou/releases/download/v2.0.1/ManTou-v2.0.1.apk)** · [查看发布记录](https://github.com/Zhendon-06/ManTou/releases)
+<p align="center">
+  Android 8.0+ &nbsp;·&nbsp; <a href="#从源码构建">源码构建</a> &nbsp;·&nbsp; <a href="https://github.com/Zhendon-06/ManTou/releases">版本记录</a> &nbsp;·&nbsp; <a href="https://github.com/Zhendon-06/ManTou/issues">反馈问题</a>
+</p>
 
-支持 Android 8.0（API 26）及以上。首次使用时，在「设置 → 模型配置」添加自己的模型服务。网页应用和聊天共用当前选中的模型。服务地址、模型名称和 API Key 均在应用内配置。
+## 真机演示
 
-## 主要功能
+> 生成一个应用：做一个简洁的计算器，支持加减乘除，使用中文界面。
 
-| 功能 | 说明 |
+点击聊天首页的「开始任务」发送上面的需求。ManTou 会规划项目、写入文件，并把执行进度和验收结果显示在聊天里。这个示例通过了 **9 项验收用例**。在手机上打开生成的计算器，输入 `23 × 7` 得到 `161`。
+
+<p align="center">
+  <a href="docs/readme/workflow.webp"><img src="docs/readme/workflow.webp" width="100%" alt="计算器生成的三个阶段。发送需求，查看项目文件及 WebView 自测，打开计算器试算"></a>
+</p>
+
+<p align="center">
+  <sub>小米 15 调试版实拍 · 放大查看 <a href="docs/readme/generation.webp">执行记录</a>、<a href="docs/readme/acceptance.webp">验收与发布结果</a> 或 <a href="docs/readme/calculator.webp">计算器成品</a></sub>
+</p>
+
+通过验收后，小应用会出现在 ManTou 桌面。可以从桌面重新打开，回到聊天提出修改需求，或从小应用页面导出项目 ZIP。
+
+## 快速开始
+
+1. **安装应用。** 下载 APK 后在 Android 设备上安装。发布包的版本信息见 [v2.0.1 发布说明](https://github.com/Zhendon-06/ManTou/releases/tag/v2.0.1)。
+2. **添加模型。** 从聊天左上角打开菜单，进入「设置 → 模型配置」。填写服务名称、Base URL 和 API Key，选择接口格式，然后拉取模型列表。
+3. **开始对话。** 选中一个模型，回到聊天页发送消息。要生成小应用，点击「开始任务」再描述需求。
+
+| 接口格式 | 填写方式 |
 | --- | --- |
-| 智能对话 | 流式回复、Markdown、图片附件、MiMo 语音转文字、历史会话搜索与归档 |
-| 模型切换 | 支持 OpenAI Chat Completions 和 Anthropic Messages 兼容接口，聊天页可直接切换已配置模型 |
-| 网页应用生成 | 根据需求规划、生成和修改多文件网页应用，在应用内检查、预览和发布 |
-| 联网搜索 | 聊天和写代码时可查网页资料，也可以查找可复用图片并保存到工作区或项目 |
-| Linux 工作区 | 在本地 ext4 磁盘保存工作区文件、应用草稿和发布版本，支持离线 Python 和 Shell |
-| 工作区与桌面 | 从聊天中指定工作目录，管理项目文件、记忆和资源，在虚拟桌面打开已发布的应用 |
-| 任务进度 | 生成任务显示当前步骤。支持相应系统功能的设备还可通过通知查看进度 |
-| 外观与上下文 | 液态玻璃输入框，支持默认或自定义壁纸。聊天底部的上下文圆环可查看 Token 用量、调整阈值和选择验收策略 |
+| OpenAI Chat Completions 兼容接口 | 选择 OpenAI 兼容格式，填写服务的 Base URL 和 API Key |
+| Anthropic Messages 兼容接口 | 选择 Anthropic 兼容格式，填写服务的 Base URL 和 API Key |
 
-## 配置模型
+Base URL 可使用服务根地址、带 `/v1` 的地址或完整请求端点。普通聊天和应用生成使用当前选中的模型。配置多个模型后，可以从聊天输入区直接切换。
 
-1. 进入「设置 → 模型配置」，新增服务并填写 Base URL、接口格式和 API Key。
-2. 拉取服务的模型列表，选择要使用的模型。
-3. 返回聊天页发送消息，或输入「帮我做一个番茄钟」试用应用生成。
+## 使用场景
 
-Base URL 可填服务根地址、`/v1` 或完整的聊天端点。OpenAI 兼容服务使用 `Authorization: Bearer`，Anthropic 兼容服务使用 `x-api-key`。模型使用服务端的默认采样设置。兼容接口明确拒绝输出上限字段或流式用量选项时，应用会尝试调整对应参数。
+### 多轮对话与资料查找
 
-## 联网搜索
+<p align="center">
+  <a href="docs/readme/chat.webp"><img src="docs/readme/chat-controls.webp" width="530" alt="ManTou 聊天输入区。上方是 Linux 工作区和 Shell，底部有语音、模型切换、上下文圆环和附件入口"></a>
+</p>
 
-在「设置 → 联网搜索」开启。每条消息都会由当前模型结合最近的对话判断是否需要联网，能理解「那旧版本呢」「再找一个来源」这样的追问。需要搜索时才提炼关键词并发送给搜索服务。
+- **连续提问**。支持流式回复、Markdown、图片附件和 MiMo 语音转文字，可搜索和归档历史会话。
+- **查看上下文**。点击输入区旁的圆环查看 Token 用量，调整上下文阈值和应用验收策略。
+- **随对话切换工作目录**。从输入区选择目录和模型，也可以从首页打开长期记忆。
 
-- 网页用 Tavily。API Key 留空即可使用免密钥搜索，有每日额度限制。也可以在 [Tavily 控制台](https://app.tavily.com) 免费申请自己的密钥，使用每月 1,000 积分的账户额度。馒头使用每次 1 积分的基础搜索。[免密钥说明](https://www.tavily.com/blog/give-nanoclaw-a-live-view-of-the-web-with-tavily-no-api-key-required) · [账户额度说明](https://docs.tavily.com/documentation/api-credits)
-- 图片用 Wikimedia Commons，无需 API Key。生成或编辑项目时，符合条件的下载图片保存在 `assets/search/`，每张图片旁带有署名文件，预览和 ZIP 导出都使用这些本地素材。[Wikimedia Commons 图片接口](https://www.mediawiki.org/wiki/API:Imageinfo)
+在「设置 → 联网搜索」开启网页和图片查询。ManTou 会结合当前消息和最近的对话判断是否查询，追问时可以沿用上文主题。网页搜索使用 Tavily，图片搜索使用 Wikimedia Commons。下载到小应用项目的图片及其署名随 `assets/search/` 一起导出。[Tavily 免密钥说明](https://www.tavily.com/blog/give-nanoclaw-a-live-view-of-the-web-with-tavily-no-api-key-required) · [Wikimedia Commons 图片接口](https://www.mediawiki.org/wiki/API:Imageinfo)
 
-可以试试「联网查一下 Android WebView 的官方文档，把注意事项补进 README.md」，或「做一个班夫旅行网页，找几张可用的真实风景照当配图」。
+> 试试「查一下 Android WebView 官方文档里对文件访问的建议，整理成一份检查清单。」
 
-## Linux 工作区
+### 用手机管理项目与运行脚本
 
-带有 Linux 运行环境的安装包默认使用 Linux 工作区。首次打开会准备内置的 `agent`、`memory`、`ManTou_Tool`、`generated_apps` 和 `workspaces`，并放入原有的默认提示词、记忆模板和工具文档。聊天和长期记忆页面使用 Linux 上的同一份配置。已有 Linux 磁盘首次打开时只会补齐缺少的内置文件。
+<p align="center">
+  <a href="docs/readme/linux-workspace.webp"><img src="docs/readme/linux-workspace.webp" width="100%" alt="小米 15 真机中的 Linux 工作区和应用内 Shell。Shell 输出 Python 版本、计算结果 42 和退出码 0"></a>
+</p>
 
-工作区页面显示持久 ext4 磁盘中的目录。导入的文件、脚本产物和小应用的草稿及发布版本都保存在这块磁盘上。长按文件可导出副本到系统文件选择器指定的位置。旧版 Android 工作区无需迁移。
+工作区文件、生成项目的草稿和已发布版本存放在持久的 ext4 磁盘上。可以浏览和导入文件，或长按文件导出副本。聊天中选定工作目录后，Agent 可以围绕该目录处理文件。[工作区原图](docs/readme/workspace.webp) · [Shell 原图](docs/readme/shell.webp)
 
-ManTou 启动时从 Alpine Linux 快照恢复工作区虚拟机。虚拟机在应用进程内持续等待文件操作，并按任务挂载持久磁盘。Python 和 Shell 脚本在独立启动的虚拟机内运行，成功后提交更改。生成小应用时，项目脚本从磁盘读取声明的输入，在 Linux 临时目录执行，成功后把声明的产物保存到项目。脚本执行上限为 45 秒。设置中的「Linux 脚本执行」开关只控制 Agent 是否可以运行脚本。
+从输入区打开 **Shell**，在内置的 Alpine Linux 环境里运行命令。真机演示使用下面这条命令查看目录、打印 Python 版本并计算求和。
 
-项目已启用 `withLinuxRuntime=true`，可从 Android Studio 直接 Run，也可使用 `./gradlew assembleDebug`，Windows 可用 `gradlew.bat`。首次准备需要 Python 3、Node.js 24 和网络，构建脚本会校验上游资产的 SHA-256。来宾内置 Python 标准库、SQLite 和 BusyBox Shell，运行脚本时无需联网。
+```sh
+pwd && python3 --version && python3 -c "print(sum([8, 13, 21]))"
+```
 
-Linux 来宾使用 [Alpine Linux 软件包](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.23-stable) 和 [v86](https://github.com/copy/v86/tree/315b2b0)。构建脚本把使用的 v86 许可证副本放入 APK 资产。
+手动 Shell 可运行内置的 Python、SQLite 和 BusyBox。设置里的「Linux 脚本执行」控制 Agent 能否调用脚本。脚本执行环境在独立启动的虚拟机内运行，成功后提交磁盘更改，执行上限为 45 秒。[Alpine Linux 软件包](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.23-stable) · [v86](https://github.com/copy/v86/tree/315b2b0)
 
 ## 网页应用如何运行
 
-生成任务会制定项目计划，再分步读取、写入和验收文件。工作区分别保存草稿和发布版本，项目可导出为 ZIP。Android 的验收工具和 WebView 按需使用项目缓存。小应用运行时的存储接口、照片和录音使用各应用专属的 Android 私有数据。
+```mermaid
+flowchart LR
+    Chat["聊天需求"] --> Plan["模型规划项目"]
+    Plan --> Draft["写入项目草稿"]
+    Draft --> Verify["独立 WebView 验收"]
+    Verify -->|通过| Release["发布版本"]
+    Release --> Desktop["ManTou 桌面"]
+    Release --> Export["导出 ZIP"]
+```
 
-网页应用通过 `window.MantouApp` 调用 Android 能力，包括剪贴板、相机、录音、语音播报、通知、闹钟、日历和存储。具体能力取决于系统版本、应用权限和设备支持。生成阶段的检查在独立 WebView 中运行，工具调用使用模拟结果。
+项目计划记录入口文件和资源，生成流程据此读写项目。验收在独立 WebView 内运行，工具调用使用模拟结果。发布后，Android 用 WebView 打开已验收的版本，后续修改会在项目草稿中继续。
+
+网页通过 `window.MantouApp` 调用剪贴板、相机、录音、语音播报、通知、闹钟、日历和存储。能力取决于系统版本、应用权限和设备支持。各小应用的存储、照片和录音使用各自的 Android 私有数据。[Tool 开发指南](docs/tool-development.md)
 
 ## 从源码构建
 
-使用 Android Studio 打开项目，安装 Android SDK 37。本项目在 JDK 21 环境验证构建。
+用 Android Studio 打开仓库，安装 **Android SDK 37**。项目在 JDK 21 上验证构建。默认启用 `withLinuxRuntime=true`，首次准备 Linux 构建资产需要 Python 3、Node.js 24 和网络。
 
 ```bash
+git clone https://github.com/Zhendon-06/ManTou.git
+cd ManTou
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-Windows 使用 `gradlew.bat`。Debug APK 位于 `app/build/outputs/apk/debug/`。
+Windows 下使用 `gradlew.bat :app:assembleDebug :app:testDebugUnitTest`。Debug APK 输出到 `app/build/outputs/apk/debug/`，也可以在 Android Studio 里直接运行 `app`。
 
-- 运行时和工具实现位于 [app/src/main/java/com/hfad/mantou](app/src/main/java/com/hfad/mantou)。
-- KSP 模块位于 [tool-ksp](tool-ksp)，生成 Tool 注册表及接口文档。扩展 Android 能力时可参考 [Tool 开发指南](docs/tool-development.md)。
-- 端侧意图识别的可选模型资产可按 [m3e-small 导出说明](app/src/main/assets/embedding/m3e-small/README.md) 本地生成。缺少模型资产时，应用使用本地规则，并在必要时调用已配置模型。
+| 模块 | 职责 |
+| --- | --- |
+| [app](app) | Android 界面、模型接入、生成任务、WebView 和 Linux 运行时 |
+| [core-database](core-database) | Room 数据库与会话、消息等本地持久化 |
+| [core-markdown](core-markdown) | 聊天消息的 Markdown 解析和渲染 |
+| [tool-ksp](tool-ksp) | 使用 KSP 生成 Tool 注册表及接口说明 |
+
+可选的端侧意图识别模型可以本地导出。缺少该模型资产时，应用使用本地规则，必要时调用已配置的模型。[m3e-small 导出说明](app/src/main/assets/embedding/m3e-small/README.md) · [生成质量路线图](docs/generated-app-quality-roadmap.md)
