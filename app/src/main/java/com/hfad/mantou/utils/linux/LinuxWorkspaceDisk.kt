@@ -83,8 +83,13 @@ internal object LinuxWorkspaceDisk {
         }.orEmpty()
     }
 
-    suspend fun agentDocuments(context: Context): Map<String, String> = withContext(Dispatchers.IO) {
-        initializedStore(context).agentDocuments()
+    suspend fun agentDocuments(
+        context: Context,
+        paths: List<String>,
+        initializeWorkspace: Boolean
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        val database = if (initializeWorkspace) initializedStore(context) else store(context)
+        database.agentDocuments(paths)
     }
 
     suspend fun tree(context: Context): List<WorkspaceNode> {
@@ -290,8 +295,9 @@ internal object LinuxWorkspaceDisk {
 
         fun defaultsVersion(): Int = database.version
 
-        fun agentDocuments(): Map<String, String> = database.rawQuery(
-            "SELECT path, content FROM agent_documents", null
+        fun agentDocuments(paths: List<String> = AgentWorkspace.Document.entries.map { it.path }): Map<String, String> = database.rawQuery(
+            "SELECT path, content FROM agent_documents WHERE path IN (${paths.joinToString { "?" }})",
+            paths.toTypedArray()
         ).use { cursor ->
             buildMap { while (cursor.moveToNext()) put(cursor.getString(0), cursor.getString(1)) }
         }

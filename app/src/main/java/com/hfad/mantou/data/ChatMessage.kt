@@ -15,8 +15,11 @@ data class ChatMessage(
     val statusText: String? = null,
     val showStatusLoader: Boolean = false,
     val generateTaskState: GenerateTaskState? = null,
-    val executionDetails: ChatExecutionDetails? = null
+    val executionDetails: ChatExecutionDetails? = null,
+    val additionalImagePaths: List<String> = emptyList()
 ) {
+    val imagePaths: List<String> get() = listOfNotNull(imagePath) + additionalImagePaths
+
     companion object {
         const val ROLE_USER = "user"
         const val ROLE_ASSISTANT = "assistant"

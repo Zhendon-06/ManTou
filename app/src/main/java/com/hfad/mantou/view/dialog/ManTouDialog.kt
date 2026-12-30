@@ -108,7 +108,7 @@ internal class ManTouDialog(
     init {
         if (title != null) {
             setTitle(title)
-            val heading = label(20f, R.color.mt_text_primary, medium = true).apply {
+            val heading = label(18f, R.color.mt_text_primary, medium = true).apply {
                 text = title
                 maxLines = 3
                 ellipsize = TextUtils.TruncateAt.END
@@ -193,8 +193,8 @@ internal class ManTouDialog(
         backgroundTintList = null
         stateListAnimator = null
         background = StateListDrawable().apply {
-            addState(intArrayOf(-android.R.attr.state_enabled), context.dialogShape(R.color.mt_dialog_secondary, 13))
-            addState(intArrayOf(), context.dialogRipple(color, 13, onDark = filled))
+            addState(intArrayOf(-android.R.attr.state_enabled), context.dialogShape(R.color.mt_dialog_secondary, 24))
+            addState(intArrayOf(), context.dialogRipple(color, 24, onDark = filled))
         }
         setOnClickListener {
             if (action.dismissOnClick) dismiss()
@@ -208,7 +208,7 @@ internal class ManTouDialog(
         minimumHeight = context.dialogDp(if (option.description == null) 50 else 68)
         setPadding(context.dialogDp(12), context.dialogDp(10), context.dialogDp(12), context.dialogDp(10))
         background = context.dialogRipple(
-            if (option.checked == true) R.color.mt_surface_blue else R.color.mt_dialog_control, 14
+            if (option.checked == true) R.color.mt_surface_blue else R.color.mt_dialog_control, 16
         )
         isSelected = option.checked == true
         val accent = if (option.destructive) R.color.mt_dialog_danger else R.color.mt_primary_dark
@@ -298,12 +298,12 @@ internal fun Context.dialogField(
     backgroundTintList = null
     background = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_activated), context.dialogShape(
-            R.color.mt_surface, 12, R.color.mt_dialog_danger
+            R.color.mt_surface, 16, R.color.mt_dialog_danger
         ))
         addState(intArrayOf(android.R.attr.state_focused), context.dialogShape(
-            R.color.mt_surface, 12, R.color.mt_primary_dark
+            R.color.mt_surface, 16, R.color.mt_primary_dark
         ))
-        addState(intArrayOf(), context.dialogShape(R.color.mt_dialog_control, 12, R.color.mt_outline))
+        addState(intArrayOf(), context.dialogShape(R.color.mt_dialog_control, 16, R.color.mt_outline))
     }
     setPadding(context.dialogDp(14), context.dialogDp(12), context.dialogDp(14), context.dialogDp(12))
     minimumHeight = context.dialogDp(48)

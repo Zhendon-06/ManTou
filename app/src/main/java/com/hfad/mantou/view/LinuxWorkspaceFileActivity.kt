@@ -15,8 +15,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
@@ -80,14 +78,7 @@ class LinuxWorkspaceFileActivity : AppCompatActivity() {
         enableEdgeToEdge()
         binding = ActivityLinuxWorkspaceFileBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
-            val padding = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
-            )
-            view.setPadding(padding.left, padding.top, padding.right, padding.bottom)
-            insets
-        }
+        applyPageInsets(binding.root)
         binding.toolbar.setNavigationOnClickListener { finish() }
 
         val requested = intent.getStringExtra(EXTRA_PATH)

@@ -16,7 +16,6 @@ import com.hfad.mantou.utils.project.WebAppProjectSnapshotKind
 import com.hfad.mantou.utils.project.WebProjectFileTool
 import com.hfad.mantou.utils.project.WebProjectFileToolPolicy
 import com.hfad.mantou.view.dialog.ManTouFullscreenDialog
-import com.hfad.mantou.view.dialog.dialogRipple
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,7 +28,7 @@ internal class CodeViewerDialog(
     context: Context,
     private val scope: CoroutineScope,
     val sessionId: Long? = null
-) : ManTouFullscreenDialog(context, R.color.mt_generate_surface) {
+) : ManTouFullscreenDialog(context, R.color.mt_background) {
     private val binding = DialogGenerateCodeEditorBinding.inflate(LayoutInflater.from(this.context))
     private val fileAdapter = WorkspaceFileAdapter(onFileClick = { selectFile(it.displayPath) })
     private val closeFilePanel = object : OnBackPressedCallback(false) {
@@ -43,12 +42,6 @@ internal class CodeViewerDialog(
     init {
         setFullscreenContent(binding.root)
         onBackPressedDispatcher.addCallback(closeFilePanel)
-        binding.btnCloseCodeEditor.background = context.dialogRipple(
-            R.color.mt_generate_surface_soft, 13, onDark = true
-        )
-        binding.btnCodeEditorFiles.background = context.dialogRipple(
-            R.color.mt_generate_surface_soft, 13, onDark = true
-        )
         binding.tvCodeEditorLines.bindTo(binding.tvCodeEditorContent)
         binding.btnCloseCodeEditor.setOnClickListener { dismiss() }
         binding.btnCodeEditorFiles.setOnClickListener { showFiles(!closeFilePanel.isEnabled) }
@@ -57,7 +50,7 @@ internal class CodeViewerDialog(
             project?.let(::showLatestFile)
             showFiles(false)
         }
-        fileAdapter.updateTextColor(context.getColor(R.color.mt_generate_text))
+        fileAdapter.updateTextColor(context.getColor(R.color.mt_text_primary))
         binding.rvCodeEditorFiles.apply {
             layoutManager = LinearLayoutManager(context)
             adapter = fileAdapter

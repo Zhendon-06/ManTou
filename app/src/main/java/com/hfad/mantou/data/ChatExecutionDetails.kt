@@ -5,7 +5,8 @@ import com.google.gson.Gson
 data class ChatExecutionDetails(
     val turnId: Long,
     val steps: List<ExecutionStep>,
-    val modelText: String
+    val modelText: String,
+    val chatOnly: Boolean = false
 ) {
     companion object {
         private val gson = Gson()

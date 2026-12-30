@@ -2,6 +2,7 @@
 
 import android.animation.AnimatorInflater
 import android.animation.AnimatorSet
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.view.LayoutInflater
@@ -61,7 +62,7 @@ internal class ChatAdapter(
     private var appearanceSettings = AppearanceSettingsStore.Settings()
     private var autoTextColor: Int = Color.BLACK
     private val harnessActivityRenderer = HarnessActivityRenderer()
-    private val expandedExecutionRows = mutableMapOf<Long, MutableSet<Long>>()
+    private val executionRowOverrides = mutableMapOf<Pair<Long, Long>, Boolean>()
     private val collapsedExecutionGroups = mutableMapOf<Long, MutableSet<Long>>()
 
     init {
@@ -199,6 +200,8 @@ internal class ChatAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         init {
+            binding.rvSentImages.setOnLongClickListener { binding.root.performLongClick() }
+            binding.ivImage.setOnLongClickListener { binding.root.performLongClick() }
             binding.root.setOnLongClickListener {
                 val pos = bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) {
@@ -209,13 +212,37 @@ internal class ChatAdapter(
         }
 
         fun bind(message: ChatMessage) {
-            bindMarkdown(binding.tvMessage, message.content, effectiveTextColor)
-            bindImage(binding.ivImage, message.imagePath)
+            val images = message.imagePaths
+            bindImage(binding.ivImage, images.singleOrNull())
+            binding.rvSentImages.showImages(if (images.size > 1) images else emptyList())
+
+            val color = if (appearanceSettings.hasFixedTextColor) effectiveTextColor
+                else binding.root.context.getColor(R.color.mt_text_primary)
+            binding.messageContainer.backgroundTintList = if (ColorUtils.calculateLuminance(color) > 0.4) {
+                ColorStateList.valueOf(binding.root.context.getColor(R.color.mt_chat_dark_bubble))
+            } else null
+            val text = if (images.isEmpty()) message.content else message.captionForImages()
+            binding.tvMessage.isVisible = text.isNotBlank()
+            binding.tvMessage.setPadding(0, if (images.isEmpty()) 0 else dp(binding.root, 8), 0, 0)
+            if (text.isNotBlank()) bindMarkdown(binding.tvMessage, text, color)
+            else binding.tvMessage.clearMarkdown()
         }
 
         fun unbind() {
             binding.tvMessage.clearMarkdown()
+            binding.rvSentImages.showImages(emptyList())
+            Glide.with(binding.ivImage).clear(binding.ivImage)
         }
+    }
+
+    private fun ChatMessage.captionForImages(): String {
+        val marker = "\n\n工作区附件\n"
+        val paths = content.substringAfterLast(marker, "").lines()
+        // Keep file attachments and legacy image paths that have no matching thumbnail.
+        val caption = if (paths.size == imagePaths.size && paths.all {
+            it.startsWith("- `/linux/image/") || it.startsWith("- `/workspace/image/")
+        }) content.substringBeforeLast(marker) else content
+        return if (caption == "[图片]") "" else caption
     }
 
     inner class AssistantMessageViewHolder(
@@ -224,7 +251,7 @@ internal class ChatAdapter(
         private var appWebView: WebView? = null
         private var statusAnimatorSet: AnimatorSet? = null
         private var artifactPaths = emptyList<String>()
-        private val executionRenderer = ChatExecutionRenderer(binding, expandedExecutionRows, collapsedExecutionGroups)
+        private val executionRenderer = ChatExecutionRenderer(binding, executionRowOverrides, collapsedExecutionGroups)
 
         init {
             binding.root.setOnLongClickListener {

@@ -1,6 +1,7 @@
 package com.hfad.mantou.generation
 
 import com.hfad.mantou.data.ChatExecutionDetails
+import com.hfad.mantou.data.ChatMode
 import com.hfad.mantou.data.ExecutionStep
 import com.hfad.mantou.data.ExecutionStep.Kind
 import com.hfad.mantou.data.ExecutionStep.Status
@@ -9,7 +10,7 @@ import com.hfad.mantou.data.logging.HarnessTraceEvent
 import com.hfad.mantou.data.logging.HarnessTraceStatus
 import com.hfad.mantou.data.logging.elapsedMillisSince
 
-internal class ChatExecutionJournal {
+internal class ChatExecutionJournal(private val mode: ChatMode = ChatMode.AGENT) {
     private val steps = linkedMapOf<Long, ExecutionStep>()
     private val startedAt = mutableMapOf<Long, Long>()
     private val activeTraceTools = mutableMapOf<String, Long>()
@@ -139,7 +140,8 @@ internal class ChatExecutionJournal {
             },
             ApiLogRedactor.redactBody(modelText.toString()).let {
                 if (modelPreviewLimited) "$it\n\n[思考预览已折叠，生成结果见执行步骤]" else it
-            }
+            },
+            chatOnly = mode == ChatMode.CHAT_ONLY
         )
     }
 

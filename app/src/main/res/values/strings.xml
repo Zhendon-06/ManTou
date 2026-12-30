@@ -27,4 +27,8 @@
     <string name="code_preview_empty">此文件为空</string>
     <string name="code_preview_binary">此文件类型无法显示源码</string>
     <string name="code_preview_read_error">无法读取此文件</string>
+    <string name="mt_back">返回</string>
+    <string name="desktop_loading">正在加载应用…</string>
+    <string name="desktop_empty">还没有生成的网页应用</string>
+    <string name="desktop_load_failed">无法读取应用列表</string>
 </resources>

@@ -91,7 +91,7 @@ internal class ChatModelPicker(
         gravity = Gravity.CENTER
         minimumHeight = context.dialogDp(48)
         setTextColor(context.getColor(R.color.mt_primary_dark))
-        background = context.dialogRipple(R.color.mt_surface_blue, 14)
+        background = context.dialogRipple(R.color.mt_surface_blue, 24)
         isFocusable = true
         isVisible = false
         setOnClickListener {
@@ -103,7 +103,7 @@ internal class ChatModelPicker(
     init {
         root.addView(TextView(context).apply {
             text = "选择模型"
-            textSize = 22f
+            textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(context.getColor(R.color.mt_text_primary))
             ViewCompat.setAccessibilityHeading(this, true)

@@ -4,6 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_margin="4dp"
+    android:clipToOutline="true"
     android:background="@drawable/bg_glass_card"
     android:foreground="?attr/selectableItemBackground"
     android:gravity="center_horizontal"
@@ -27,6 +28,6 @@
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="2"
-        android:textSize="12sp" />
+        android:textSize="14sp" />
 
 </LinearLayout>

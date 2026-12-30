@@ -82,6 +82,8 @@
             android:id="@+id/tvMessage"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:breakStrategy="simple"
+            android:hyphenationFrequency="none"
             android:lineSpacingExtra="4dp"
             android:lineSpacingMultiplier="1.04"
             android:textColor="@color/mt_text_primary"

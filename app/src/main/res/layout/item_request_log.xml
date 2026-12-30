@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:background="@color/mt_background"
-    android:orientation="vertical">
+    style="@style/Widget.ManTou.Panel"
+    android:layout_marginBottom="10dp">
 
     <LinearLayout
         android:id="@+id/headerRow"
@@ -14,6 +12,7 @@
         android:foreground="?attr/selectableItemBackground"
         android:gravity="center_vertical"
         android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
         android:paddingTop="14dp"
         android:paddingBottom="14dp">
 
@@ -49,7 +48,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="endpoint"
-                android:textColor="@color/mt_text_muted"
+                android:textColor="@color/mt_text_secondary"
                 android:textSize="12sp" />
 
             <TextView
@@ -67,7 +66,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:text="OpenAI · 流式 · HTTP 200"
-                android:textColor="#27AE60"
+                android:textColor="@color/mt_success"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -76,7 +75,7 @@
             android:layout_width="18dp"
             android:layout_height="18dp"
             android:src="@drawable/ic_chevron_down"
-            app:tint="@color/mt_text_muted"
+            app:tint="@color/mt_text_secondary"
             xmlns:app="http://schemas.android.com/apk/res-auto" />
     </LinearLayout>
 
@@ -84,8 +83,8 @@
         android:id="@+id/detailBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="10dp"
-        android:background="@color/mt_surface_soft"
+        android:layout_margin="10dp"
+        android:background="@drawable/bg_appearance_input"
         android:orientation="vertical"
         android:paddingHorizontal="12dp"
         android:paddingVertical="10dp"
@@ -95,8 +94,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="请求"
-            android:textColor="@color/mt_text_muted"
-            android:textSize="11sp"
+            android:textColor="@color/mt_text_secondary"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
@@ -108,15 +107,15 @@
             android:text=""
             android:textColor="@color/mt_code_text"
             android:textIsSelectable="true"
-            android:textSize="11sp" />
+            android:textSize="13sp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:text="响应"
-            android:textColor="@color/mt_text_muted"
-            android:textSize="11sp"
+            android:textColor="@color/mt_text_secondary"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
@@ -128,11 +127,7 @@
             android:text=""
             android:textColor="@color/mt_code_text"
             android:textIsSelectable="true"
-            android:textSize="11sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/mt_outline" />
 </LinearLayout>

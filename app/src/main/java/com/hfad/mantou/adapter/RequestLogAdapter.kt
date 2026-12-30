@@ -64,11 +64,11 @@ class RequestLogAdapter : ListAdapter<ApiLogEntry, RequestLogAdapter.VH>(DIFF) {
             val retryLabel = if (entry.retryable == true) " · 可重试" else ""
             tvTags.text = "${entry.provider} · $streamLabel · $statusText · ${entry.durationMs}ms$retryLabel"
             val statusColor = when {
-                entry.success -> 0xFF27AE60.toInt()
-                entry.inProgress || entry.canceled -> 0xFF7A7F87.toInt()
-                else -> 0xFFE65353.toInt()
+                entry.success -> R.color.mt_success
+                entry.inProgress || entry.canceled -> R.color.mt_text_secondary
+                else -> R.color.mt_error
             }
-            tvTags.setTextColor(statusColor)
+            tvTags.setTextColor(itemView.context.getColor(statusColor))
 
             dot.setBackgroundResource(
                 when {

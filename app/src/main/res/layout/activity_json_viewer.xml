@@ -10,17 +10,8 @@
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
-        style="@style/Widget.ManTou.Capsule"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="10dp"
-        app:navigationIcon="@drawable/ic_arrow_back"
-        app:navigationIconTint="@color/mt_text_primary"
-        app:title="JSON 查看器"
-        app:titleCentered="true"
-        app:titleTextColor="@color/mt_text_primary" />
+        style="@style/Widget.ManTou.Toolbar"
+        app:title="JSON 查看器" />
 
     <ScrollView
         android:id="@+id/scrollView"
@@ -30,12 +21,14 @@
         android:clipToPadding="false"
         android:fillViewport="true"
         android:overScrollMode="ifContentScrolls"
-        android:paddingBottom="20dp">
+        android:layout_marginHorizontal="@dimen/mt_page_gutter"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_settings_panel"
+        android:clipToOutline="true">
 
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_glass_panel"
             android:fillViewport="true"
             android:overScrollMode="ifContentScrolls">
 

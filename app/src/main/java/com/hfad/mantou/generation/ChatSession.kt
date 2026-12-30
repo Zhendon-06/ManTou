@@ -3,6 +3,7 @@ package com.hfad.mantou.generation
 import android.net.Uri
 import androidx.lifecycle.LiveData
 import com.hfad.mantou.data.ChatMessage
+import com.hfad.mantou.data.ChatMode
 import com.hfad.mantou.data.GenerateTaskState
 import com.hfad.mantou.data.SessionTokenUsage
 import com.hfad.mantou.data.database.ChatSessionEntity
@@ -33,14 +34,15 @@ interface ChatSession {
         content: String,
         imagePath: String? = null,
         imageUris: List<Uri>? = null,
-        attachments: List<ChatInputAttachment> = emptyList()
+        attachments: List<ChatInputAttachment> = emptyList(),
+        mode: ChatMode = ChatMode.AGENT
     )
     fun stopStreaming()
     fun deleteSession(sessionId: Long)
     fun setSessionArchived(sessionId: Long, isArchived: Boolean)
     fun deleteMessage(messageId: Long)
     fun updateMessageContent(messageId: Long, content: String)
-    fun editUserMessageAndRegenerate(messageId: Long, content: String)
+    fun editUserMessageAndRegenerate(messageId: Long, content: String, mode: ChatMode = ChatMode.AGENT)
     fun deleteAllSessions()
     fun clearCurrentSession()
     fun clearError()

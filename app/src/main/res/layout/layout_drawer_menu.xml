@@ -3,183 +3,112 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:layout_width="320dp"
+    android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:layout_gravity="start"
     android:background="@drawable/bg_glass_sheet"
     android:clickable="true"
-    android:clipChildren="false"
     android:clipToPadding="false"
-    android:focusable="false"
     android:importantForAccessibility="no"
     android:orientation="vertical"
-    android:paddingStart="18dp"
-    android:paddingTop="28dp"
-    android:paddingEnd="18dp"
-    android:paddingBottom="18dp">
+    android:paddingHorizontal="18dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="24dp">
 
     <LinearLayout
-        android:id="@+id/drawerTopActions"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:clipChildren="false"
-        android:clipToPadding="false"
+        android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <LinearLayout
-            android:id="@+id/searchContainer"
-            style="@style/Widget.ManTou.Capsule.Small"
+        <TextView
+            android:id="@+id/tvSessionSectionTitle"
             android:layout_width="0dp"
-            android:layout_height="32dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="13dp"
             android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="16dp"
-            android:paddingEnd="14dp">
-
-            <ImageView
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_search_outline"
-                app:tint="@color/mt_text_secondary" />
-
-            <EditText
-                android:id="@+id/etSessionSearch"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="10dp"
-                android:layout_weight="1"
-                android:background="@null"
-                android:hint="搜索全部对话"
-                android:imeOptions="actionSearch"
-                android:inputType="text"
-                android:maxLines="1"
-                android:padding="0dp"
-                android:singleLine="true"
-                android:textColor="@color/mt_text_primary"
-                android:textColorHint="@color/mt_text_muted"
-                android:textSize="15sp" />
-        </LinearLayout>
+            android:text="对话记录"
+            android:textColor="@color/mt_history_ink"
+            android:textSize="18sp"
+            android:textStyle="bold" />
 
         <ImageButton
-            android:id="@+id/btnArchiveToggle"
-            style="@style/Widget.ManTou.Capsule.Small"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginStart="12dp"
-            android:clipToOutline="true"
-            android:contentDescription="查看归档"
-            android:foreground="?attr/selectableItemBackground"
-            android:padding="6dp"
-            android:src="@drawable/ic_archive_outline"
-            app:tint="@color/mt_text_primary" />
+            android:id="@+id/btnHistoryMore"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="更多对话选项"
+            android:rotation="90"
+            android:src="@drawable/ic_more_vert"
+            app:tint="@color/mt_history_muted" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/tvSessionSectionTitle"
+    <EditText
+        android:id="@+id/etSessionSearch"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="22dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_drawer_search"
+        android:drawableStart="@drawable/ic_search_outline"
+        android:drawablePadding="8dp"
+        android:drawableTint="@color/mt_history_muted"
         android:gravity="center_vertical"
-        android:text="最近对话"
-        android:textColor="@color/mt_text_secondary"
-        android:textSize="15sp"
-        android:textStyle="bold" />
+        android:hint="搜索"
+        android:imeOptions="actionSearch"
+        android:inputType="text"
+        android:minHeight="50dp"
+        android:paddingHorizontal="17dp"
+        android:paddingVertical="7dp"
+        android:singleLine="true"
+        android:textColor="@color/mt_history_ink"
+        android:textColorHint="@color/mt_history_muted"
+        android:textSize="17sp" />
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="8dp">
+        android:layout_marginVertical="10dp">
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvSessions"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingHorizontal="2dp"
-            android:paddingTop="4dp"
-            android:paddingBottom="12dp"
             tools:listitem="@layout/item_session" />
 
         <TextView
             android:id="@+id/tvEmptySessions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="top"
-            android:layout_marginTop="38dp"
+            android:layout_gravity="center"
+            android:drawableTop="@drawable/ic_history_empty"
+            android:drawablePadding="16dp"
             android:gravity="center"
-            android:text="暂无会话"
-            android:textColor="@color/mt_text_muted"
-            android:textSize="14sp"
+            android:text="暂无记录"
+            android:textColor="@color/mt_history_muted"
+            android:textSize="16sp"
             android:visibility="gone"
             tools:visibility="visible" />
     </FrameLayout>
 
-    <LinearLayout
-        android:id="@+id/drawerBottomActions"
-        android:layout_width="match_parent"
+    <TextView
+        android:id="@+id/btnNewConversation"
+        style="@style/Widget.ManTou.Capsule"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:clickable="true"
+        android:clipToOutline="true"
+        android:drawableStart="@drawable/ic_history_compose"
+        android:drawablePadding="9dp"
+        android:focusable="true"
+        android:foreground="?attr/selectableItemBackground"
         android:gravity="center"
-        android:orientation="horizontal"
-        android:paddingTop="6dp">
-
-        <LinearLayout
-            android:id="@+id/btn_setting"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <ImageView
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:contentDescription="设置"
-                android:padding="8dp"
-                android:src="@drawable/setting" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="设置"
-                android:textColor="@color/mt_text_secondary"
-                android:textSize="8sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/tvClearHistory"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <ImageView
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:contentDescription="清空对话"
-                android:padding="8dp"
-                android:src="@drawable/ic_delete_outline"
-                app:tint="@color/mt_error" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="清空对话"
-                android:textColor="@color/mt_text_secondary"
-                android:textSize="8sp" />
-        </LinearLayout>
-    </LinearLayout>
-
+        android:minHeight="52dp"
+        android:paddingHorizontal="18dp"
+        android:paddingVertical="8dp"
+        android:text="新对话"
+        android:textColor="@color/mt_history_ink"
+        android:textSize="17sp" />
 </LinearLayout>

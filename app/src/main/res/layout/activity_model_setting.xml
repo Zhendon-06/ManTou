@@ -6,30 +6,24 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F5F6F8"
+    android:background="@color/mt_background"
     tools:context=".view.ModelSettingActivity">
 
     <!-- 顶部 Toolbar -->
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="38dp"
-        android:background="#F5F6F8"
-        app:title="模型配置"
-        app:titleCentered="true"
-        app:titleTextColor="#1F2937"
-        app:titleTextAppearance="@style/TextAppearance.Material3.TitleLarge"
-        app:navigationIcon="@drawable/ic_arrow_back"
-        app:navigationIconTint="#1F2937" />
+        style="@style/Widget.ManTou.Toolbar"
+        app:title="模型配置" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvModelList"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:scrollbarStyle="outsideOverlay"
         android:clipToPadding="false"
         android:overScrollMode="ifContentScrolls"
-        android:paddingHorizontal="20dp"
+        android:paddingHorizontal="@dimen/mt_page_gutter"
         android:paddingBottom="24dp"
         android:scrollbars="vertical"
         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />

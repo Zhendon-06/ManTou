@@ -4,16 +4,20 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/mt_generate_surface">
+    android:background="@color/mt_background">
 
     <LinearLayout
         android:id="@+id/codeEditorToolbar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:minHeight="56dp"
+        style="@style/Widget.ManTou.Capsule.Small"
+        android:minHeight="52dp"
+        android:clipToOutline="true"
+        android:layout_marginHorizontal="@dimen/mt_page_gutter"
+        android:layout_marginTop="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="8dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
@@ -36,7 +40,7 @@
             android:gravity="center"
             android:text="@string/code_preview_title"
             android:textColor="@color/mt_generate_text"
-            android:textSize="16sp"
+            android:textSize="18sp"
             android:textStyle="bold" />
 
         <TextView
@@ -55,27 +59,18 @@
 
     </LinearLayout>
 
-    <View
-        android:id="@+id/codeEditorDivider"
-        android:layout_width="0dp"
-        android:layout_height="1dp"
-        android:background="@color/mt_generate_surface_soft"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/codeEditorToolbar" />
-
     <LinearLayout
         android:id="@+id/codeEditorDetails"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="@color/mt_generate_surface_soft"
+        android:background="@color/mt_background"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="18dp"
+        android:paddingHorizontal="22dp"
         android:paddingVertical="12dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/codeEditorDivider">
+        app:layout_constraintTop_toBottomOf="@id/codeEditorToolbar">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -99,7 +94,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:textColor="@color/mt_generate_line"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
 
         </LinearLayout>
 
@@ -110,13 +105,17 @@
             android:layout_marginStart="12dp"
             android:gravity="end"
             android:textColor="@color/mt_generate_accent"
-            android:textSize="12sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
     </LinearLayout>
 
     <ScrollView
         android:id="@+id/codeEditorVerticalScroll"
+        android:layout_marginHorizontal="@dimen/mt_page_gutter"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_settings_panel"
+        android:clipToOutline="true"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:fillViewport="true"
@@ -150,7 +149,7 @@
                     android:paddingEnd="12dp"
                     android:textColor="@color/mt_generate_line"
                     android:textIsSelectable="false"
-                    android:textSize="12sp" />
+                    android:textSize="13sp" />
 
                 <TextView
                     android:id="@+id/tvCodeEditorContent"
@@ -162,7 +161,7 @@
                     android:paddingEnd="24dp"
                     android:textColor="@color/mt_generate_code"
                     android:textIsSelectable="true"
-                    android:textSize="12sp" />
+                    android:textSize="13sp" />
 
             </LinearLayout>
 
@@ -187,6 +186,7 @@
 
     <LinearLayout
         android:id="@+id/codeEditorFilePanel"
+        android:layout_marginTop="8dp"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:orientation="vertical"
@@ -194,15 +194,15 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/codeEditorDivider">
+        app:layout_constraintTop_toBottomOf="@id/codeEditorToolbar">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@color/mt_generate_surface_soft"
+            android:background="@color/mt_background"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="18dp"
+            android:paddingHorizontal="22dp"
             android:paddingVertical="4dp">
 
             <TextView
@@ -229,6 +229,10 @@
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvCodeEditorFiles"
+            android:layout_marginHorizontal="@dimen/mt_page_gutter"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_settings_panel"
+            android:clipToOutline="true"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"

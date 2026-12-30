@@ -9,6 +9,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.hfad.mantou.databinding.ActivityJsonViewerBinding
@@ -31,8 +32,10 @@ class JsonViewerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        enableEdgeToEdge()
         binding = ActivityJsonViewerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyPageInsets(binding.root)
 
         binding.toolbar.setNavigationOnClickListener { finish() }
 

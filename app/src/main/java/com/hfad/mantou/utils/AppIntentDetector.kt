@@ -139,6 +139,9 @@ object AppIntentDetector {
         return signals.hasCreateAction && signals.hasAppTarget
     }
 
+    internal fun explicitlyDeclinesGeneration(message: String): Boolean =
+        analyzeLocalSignals(message).hasNegativeContext
+
     internal fun requestsNewApp(message: String): Boolean {
         val signals = analyzeLocalSignals(message)
         return signals.hasCreateAction && signals.hasAppTarget && !signals.hasNegativeContext &&
@@ -157,7 +160,7 @@ object AppIntentDetector {
         val totalStartMs = System.currentTimeMillis()
         Log.d(TAG, "start at=${formatTimestamp(totalStartMs)} message=${preview(userMessage)}")
 
-        if (analyzeLocalSignals(userMessage).hasNegativeContext) {
+        if (explicitlyDeclinesGeneration(userMessage)) {
             Log.d(TAG, "done result=chat source=explicit_negative total=${elapsedSince(totalStartMs)}ms")
             return@withContext false
         }

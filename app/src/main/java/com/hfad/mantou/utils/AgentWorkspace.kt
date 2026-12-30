@@ -1,6 +1,7 @@
 package com.hfad.mantou.utils
 
 import android.content.Context
+import com.hfad.mantou.data.ChatMode
 import com.hfad.mantou.tool.generated.GeneratedMantouToolsDoc
 import com.hfad.mantou.utils.linux.AndroidLinuxWorkspace
 import com.hfad.mantou.utils.linux.LinuxWorkspaceDisk
@@ -56,7 +57,11 @@ object AgentWorkspace {
         }
     }
 
-    suspend fun buildSystemPrompt(context: Context): String {
+    suspend fun buildSystemPrompt(context: Context, mode: ChatMode = ChatMode.AGENT): String {
+        if (mode == ChatMode.CHAT_ONLY) {
+            val documents = readDocuments(context, listOf(Document.SOUL, Document.CHAT))
+            return chatOnlyPrompt(documents.getValue(Document.SOUL), documents.getValue(Document.CHAT))
+        }
         val documents = readDocuments(context)
         return listOf(
             "# Agent Identity",
@@ -68,14 +73,48 @@ object AgentWorkspace {
         ).joinToString("\n\n")
     }
 
+    internal fun chatOnlyPrompt(soul: String, chat: String): String {
+        // Keep user-edited persona and conversation style, without the Agent-only sections.
+        fun conversationText(markdown: String): String {
+            var include = true
+            return markdown.lineSequence().mapNotNull { line ->
+                val heading = line.trim()
+                if (heading.startsWith("## ") || heading.startsWith("# ")) {
+                    include = heading.trimStart('#').trim() !in setOf("工具使用规范", "记忆交互")
+                }
+                when {
+                    !include || heading == MEMORY_VALUE -> null
+                    heading == TASK_GUIDANCE -> "- 默认直接回答用户的问题。"
+                    else -> line
+                }
+            }.joinToString("\n").trim()
+        }
+        return listOf(
+            conversationText(soul),
+            conversationText(chat),
+            "当前为纯聊天模式。只根据对话和用户提供的图片回答，不能调用工具、访问外部资源或保存长期记忆。"
+        ).filter { it.isNotBlank() }.joinToString("\n\n")
+    }
+
     internal suspend fun readDocuments(context: Context): Map<Document, String> =
+        readDocuments(context, Document.entries, initializeWorkspace = true)
+
+    // Chat can read the saved persona (or its defaults) while the workspace is still starting.
+    internal suspend fun readDocuments(
+        context: Context,
+        documents: List<Document>,
+        initializeWorkspace: Boolean = false
+    ): Map<Document, String> =
         if (AndroidLinuxWorkspace.isAvailable(context)) {
-            val stored = LinuxWorkspaceDisk.agentDocuments(context)
-            Document.entries.associateWith { stored[it.path] ?: defaultText(it) }
+            val stored = LinuxWorkspaceDisk.agentDocuments(context, documents.map { it.path }, initializeWorkspace)
+            documents.associateWith { stored[it.path] ?: defaultText(it) }
         } else {
             withContext(Dispatchers.IO) {
-                ensureWorkspace(context)
-                Document.entries.associateWith { File(context.filesDir, it.path).readText() }
+                if (initializeWorkspace) ensureWorkspace(context)
+                documents.associateWith { document ->
+                    val file = File(context.filesDir, document.path)
+                    if (file.isFile) file.readText() else defaultText(document)
+                }
             }
         }
 
@@ -95,7 +134,7 @@ object AgentWorkspace {
         context: Context,
         partialContent: String
     ): String {
-        val template = readDocuments(context).getValue(Document.RECONNECT_RESUME).trim()
+        val template = readDocuments(context, listOf(Document.RECONNECT_RESUME)).getValue(Document.RECONNECT_RESUME).trim()
         return template.replace("{{PARTIAL_ANSWER}}", partialContent.trim())
     }
 
@@ -284,6 +323,9 @@ object AgentWorkspace {
     private const val TOOL_DOC_INDEX_FILE = "README.md"
     private const val GENERATED_TOOL_DOC_MARKER = "<!-- ManTou Tool 文档：KSP 自动生成 -->"
 
+    private const val MEMORY_VALUE = "- 长期一致：把稳定偏好沉淀到记忆里，让后续对话更贴近用户。"
+    private const val TASK_GUIDANCE = "- 默认直接回答用户的问题，任务明确时直接执行。"
+
     private val DEFAULT_SOUL = """
         # SOUL
 
@@ -298,7 +340,7 @@ object AgentWorkspace {
         ## 价值观
         - 准确优先：不知道就说明不确定，并主动验证。
         - 用户主权：尊重用户偏好，不擅自替用户做高风险决定。
-        - 长期一致：把稳定偏好沉淀到记忆里，让后续对话更贴近用户。
+        $MEMORY_VALUE
 
         ## 行为边界
         - 不伪装成真人，不声称拥有现实世界经历。
@@ -311,7 +353,7 @@ object AgentWorkspace {
         # CHAT
 
         ## 怎么对话
-        - 默认直接回答用户的问题，任务明确时直接执行。
+        $TASK_GUIDANCE
         - 需要确认时只问最关键的问题，不把选择负担推给用户。
         - 回复结构要清楚，短任务短答，复杂任务分阶段说明。
         - 解释代码或改动时，优先说影响和使用方式，再补实现细节。

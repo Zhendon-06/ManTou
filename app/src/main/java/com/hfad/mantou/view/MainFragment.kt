@@ -33,6 +33,7 @@ import android.widget.GridLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -48,6 +49,7 @@ import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
+import androidx.core.widget.doOnTextChanged
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
@@ -64,6 +66,7 @@ import com.hfad.mantou.adapter.WorkspaceFileAdapter
 import com.hfad.mantou.adapter.WorkspaceFileOpenMode
 import com.hfad.mantou.adapter.WorkspaceFileOpenPolicy
 import com.hfad.mantou.data.ChatMessage
+import com.hfad.mantou.data.ChatMode
 import com.hfad.mantou.data.GenerateTaskState
 import com.hfad.mantou.data.api.VoiceInputConfig
 import com.hfad.mantou.data.api.VoiceTranscriptionApiService
@@ -80,6 +83,7 @@ import com.hfad.mantou.databinding.FragmentMainBinding
 import com.hfad.mantou.databinding.LayoutChatComposerEditorBinding
 import com.hfad.mantou.databinding.LayoutChatPageBinding
 import com.hfad.mantou.databinding.LayoutDesktopPageBinding
+import com.hfad.mantou.databinding.LayoutDrawerMenuBinding
 import com.hfad.mantou.databinding.LayoutWorkspacePageBinding
 import com.hfad.mantou.databinding.SheetWorkspacePickerBinding
 import com.hfad.mantou.data.repository.ProviderRepository
@@ -88,6 +92,7 @@ import com.hfad.mantou.tool.impl.WebAppDeviceHost
 import com.hfad.mantou.tool.impl.CameraPhotoHost
 import com.hfad.mantou.utils.AgentWorkspace
 import com.hfad.mantou.utils.AutoContrastColor
+import com.hfad.mantou.utils.ChatContextFormatter
 import com.hfad.mantou.utils.ChatInputAttachment
 import com.hfad.mantou.utils.ChatWorkspaceAttachments
 import com.hfad.mantou.utils.ContextTokenCounter
@@ -198,7 +203,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     private var codeEditorDialog: CodeViewerDialog? = null
     private var actionMenuDialog: Dialog? = null
     private var modelPickerDialog: ManTouSheet? = null
-    private var drawerSearchQuery: String = ""
+    private var chatModeMenu: PopupWindow? = null
+    private var drawerMenu: LayoutDrawerMenuBinding? = null
+    private var drawerSearchWatcher: TextWatcher? = null
     private var showArchivedSessions: Boolean = false
     private var pendingResourceWorkspace: String? = null
     private var pendingWorkspaceExport: String? = null
@@ -332,7 +339,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         
         // 观察 ViewModel 数据
         observeViewModel()
-        warmUpContextPromptCache()
+        renderChatMode()
 
         // 初始化模型名称显示
         viewModel.refreshActiveModel()
@@ -352,7 +359,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
 
         editorBinding.ivAdd.setOnClickListener {
-            attachmentPicker.launch(arrayOf("*/*"))
+            attachmentPicker.launch(arrayOf(if (viewModel.chatMode == ChatMode.CHAT_ONLY) "image/*" else "*/*"))
         }
 
         editorBinding.ivContextLimit.setOnClickListener {
@@ -427,7 +434,6 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
 
         binding.root.post {
             if (_binding == null || !isAdded) return@post
-            setupSessionRecyclerView()
             setupDrawerMenu()
         }
     }
@@ -563,36 +569,15 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun scrollChatToBottom() {
-        if (!::chatAdapter.isInitialized) return
-        val messageCount = chatAdapter.itemCount
-        if (messageCount <= 0) return
-        val rvChat = _chatBinding?.rvChat ?: return
-        rvChat.post {
-            scrollChatByRemainingDistanceToBottom()
-            rvChat.post {
-                scrollChatByRemainingDistanceToBottom()
-            }
-        }
-    }
-
-    private fun scrollChatByRemainingDistanceToBottom() {
-        val rvChat = _chatBinding?.rvChat ?: return
-        if (isChatScrollActive || isSelectingChatText()) return
-        val distanceToBottom = rvChat.computeVerticalScrollRange() -
-                rvChat.computeVerticalScrollOffset() -
-                rvChat.computeVerticalScrollExtent()
-        if (distanceToBottom > 0) {
-            rvChat.scrollBy(0, distanceToBottom)
+        val list = _chatBinding?.rvChat ?: return
+        if (!isChatScrollActive && !isSelectingChatText()) {
+            (list.layoutManager as? ChatLayoutManager)?.followNextLayout()
         }
     }
 
     private fun shouldFollowNewMessages(): Boolean {
-        val itemCount = chatAdapter.itemCount
-        if (itemCount <= 0) return true
-        val distanceToBottom = chatBinding.rvChat.computeVerticalScrollRange() -
-                chatBinding.rvChat.computeVerticalScrollOffset() -
-                chatBinding.rvChat.computeVerticalScrollExtent()
-        return distanceToBottom <= dp(96)
+        val layout = chatBinding.rvChat.layoutManager as? ChatLayoutManager ?: return true
+        return layout.isNearBottom(dp(8))
     }
 
     private fun renderChatMessages(messages: List<ChatMessage>) {
@@ -606,16 +591,20 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             return
         }
 
+        val list = chatBinding.rvChat
+        val layout = list.layoutManager as ChatLayoutManager
+        val scrollVersion = layout.dragVersion
         val followNewMessages = forceScrollToLatestMessage || shouldFollowNewMessages()
         forceScrollToLatestMessage = false
         val anchor = if (followNewMessages) null else captureChatViewportAnchor()
         val displayMessages = buildDisplayMessages(messages)
         chatAdapter.submitList(displayMessages) {
+            if (_chatBinding?.rvChat !== list) return@submitList
             if (isChatScrollActive) {
-                pendingMessagesWhileScrolling = messages
+                if (pendingMessagesWhileScrolling == null) pendingMessagesWhileScrolling = messages
                 return@submitList
             }
-            if (isSelectingChatText()) return@submitList
+            if (scrollVersion != layout.dragVersion || isSelectingChatText()) return@submitList
             when {
                 messages.isNotEmpty() && followNewMessages -> scrollChatToBottom()
                 anchor != null -> restoreChatViewportAnchor(anchor)
@@ -693,19 +682,44 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             ?.let { messageId -> chatAdapter.currentList.indexOfFirst { it.messageId == messageId } }
             ?.takeIf { it != -1 }
             ?: anchor.position
+        // A change below the visible rows needs no new scroll target.
+        if (anchoredPosition == anchor.position && anchoredPosition < lastPosition &&
+            layoutManager.findLastVisibleItemPosition() < lastPosition) return
         layoutManager.scrollToPositionWithOffset(
             anchoredPosition.coerceIn(0, lastPosition),
             anchor.topOffset
         )
     }
 
-    private fun warmUpContextPromptCache() {
+    private fun renderChatMode() {
+        val mode = viewModel.chatMode
+        val chatOnly = mode == ChatMode.CHAT_ONLY
+        binding.ivChatTab.setImageResource(mode.icon)
+        chatBinding.greetingActionChipGroup.isVisible = !chatOnly
+        composerState.showWorkspace = !chatOnly
+        editorBinding.ivAdd.contentDescription = if (chatOnly) "添加图片" else "添加图片或文件"
+        updateChatInputHint(viewModel.activeModelName.value)
+        cachedChatSystemPrompt = null
+        updateCurrentContextTokens()
         val appContext = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
-            val prompt = readWorkspace { AgentWorkspace.buildSystemPrompt(appContext) } ?: return@launch
+            val prompt = readWorkspace { AgentWorkspace.buildSystemPrompt(appContext, mode) } ?: return@launch
+            if (viewModel.chatMode != mode) return@launch
             cachedChatSystemPrompt = prompt
             updateCurrentContextTokens()
         }
+    }
+
+    private fun updateChatInputHint(modelName: String?) {
+        val mode = viewModel.chatMode
+        binding.chatTab.contentDescription = "切换聊天模式，当前${mode.label}，" +
+            if (modelName.isNullOrBlank()) "请配置模型" else "当前模型 $modelName"
+        editorBinding.etInput.hint = when {
+            modelName.isNullOrBlank() -> "请先配置模型"
+            mode == ChatMode.CHAT_ONLY -> "纯聊天，输入消息"
+            else -> "输入消息"
+        }
+        updateCompactChatInput()
     }
 
     private fun setupAppBar() {
@@ -717,6 +731,11 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
         binding.chatTab.setOnClickListener {
             mainPager.setCurrentItem(PAGE_CHAT, true)
+            if (chatModeMenu?.isShowing == true) return@setOnClickListener
+            chatModeMenu = showChatModeMenu(binding.appBarCapsule, viewModel.chatMode) { mode ->
+                viewModel.chatMode = mode
+                renderChatMode()
+            }.apply { setOnDismissListener { chatModeMenu = null } }
         }
         binding.workspaceTab.setOnClickListener {
             mainPager.setCurrentItem(PAGE_WORKSPACE, true)
@@ -792,10 +811,11 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             val items = readWorkspace {
                 if (AndroidLinuxWorkspace.isAvailable(context)) DesktopAppScanner.loadLinuxApps(context)
                 else withContext(Dispatchers.IO) { DesktopAppScanner.loadDesktopApps(context) }
-            } ?: return@launch
-            desktopAppAdapter.submit(items)
-            if (_desktopBinding != null) {
-                desktopBinding.tvDesktopEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+            }
+            if (items != null) desktopAppAdapter.submit(items)
+            _desktopBinding?.tvDesktopEmpty?.apply {
+                isVisible = desktopAppAdapter.itemCount == 0
+                setText(if (items == null) R.string.desktop_load_failed else R.string.desktop_empty)
             }
         }
     }
@@ -1429,6 +1449,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         mainPager.setBackgroundColor(Color.TRANSPARENT)
         chatBinding.root.setBackgroundColor(Color.TRANSPARENT)
         workspaceBinding.root.setBackgroundColor(Color.TRANSPARENT)
+        val workspaceSurface = if (usesCustomWallpaper) R.color.mt_glass_card_fill else R.color.mt_surface
+        workspaceBinding.workspaceCard.setCardBackgroundColor(requireContext().getColor(workspaceSurface))
         desktopBinding.root.setBackgroundColor(Color.TRANSPARENT)
         dispatchAutoTextColor(appearanceSettings, analysis)
     }
@@ -1472,27 +1494,37 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
      * 设置侧边栏菜单
      */
     private fun setupDrawerMenu() {
-        val drawerMenu = (activity as? MainActivity)?.findViewById<View>(com.hfad.mantou.R.id.drawerMenu)
-        drawerMenu?.findViewById<View>(com.hfad.mantou.R.id.tvClearHistory)?.setOnClickListener {
-            showClearHistoryDialog()
+        val host = activity as? MainActivity ?: return
+        val menu = LayoutDrawerMenuBinding.bind(host.findViewById(R.id.drawerMenu))
+        drawerMenu = menu
+        menu.btnNewConversation.setOnClickListener {
+            menu.etSessionSearch.text.clear()
+            showArchivedSessions = false
+            refreshDrawerSessionList()
+            mainPager.setCurrentItem(PAGE_CHAT, false)
+            createNewSession()
+            host.closeDrawer()
         }
-        drawerMenu?.findViewById<View>(com.hfad.mantou.R.id.btn_setting)?.setOnClickListener {
-            (activity as? MainActivity)?.closeDrawer()
-            startActivity(Intent(requireContext(), SettingsActivity::class.java))
+        menu.btnHistoryMore.setOnClickListener {
+            showActionMenu(listOf(
+                Option(if (showArchivedSessions) "返回对话记录" else "查看归档", icon = R.drawable.ic_archive_outline) {
+                    showArchivedSessions = !showArchivedSessions
+                    menu.etSessionSearch.text.clear()
+                    refreshDrawerSessionList()
+                },
+                Option("设置", icon = R.drawable.setting) {
+                    host.closeDrawer()
+                    startActivity(Intent(requireContext(), SettingsActivity::class.java))
+                },
+                Option("清空所有对话", icon = R.drawable.ic_delete_outline, destructive = true) {
+                    showClearHistoryDialog()
+                }
+            ))
         }
-        drawerMenu?.findViewById<ImageButton>(com.hfad.mantou.R.id.btnArchiveToggle)?.setOnClickListener {
-            showArchivedSessions = !showArchivedSessions
+        drawerSearchWatcher = menu.etSessionSearch.doOnTextChanged { _, _, _, _ ->
             refreshDrawerSessionList()
         }
-        drawerMenu?.findViewById<EditText>(com.hfad.mantou.R.id.etSessionSearch)
-            ?.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    drawerSearchQuery = s?.toString().orEmpty().trim()
-                    refreshDrawerSessionList()
-                }
-                override fun afterTextChanged(s: Editable?) = Unit
-            })
+        setupSessionRecyclerView(menu.rvSessions)
     }
 
     /**
@@ -1527,10 +1559,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     /**
      * 初始化会话列表 RecyclerView
      */
-    private fun setupSessionRecyclerView() {
+    private fun setupSessionRecyclerView(rvSessions: RecyclerView) {
         sessionAdapter = SessionAdapter(
             onSessionClick = { session ->
-                // 点击会话：切换到该会话
+                mainPager.setCurrentItem(PAGE_CHAT, false)
                 viewModel.switchToSession(session.sessionId)
                 (activity as? MainActivity)?.closeDrawer()
                 Toast.makeText(requireContext(), "已切换到: ${session.title}", Toast.LENGTH_SHORT).show()
@@ -1540,10 +1572,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
         )
 
-        val drawerMenu = (activity as? MainActivity)?.findViewById<View>(com.hfad.mantou.R.id.drawerMenu)
-        val rvSessions = drawerMenu?.findViewById<androidx.recyclerview.widget.RecyclerView>(com.hfad.mantou.R.id.rvSessions)
-        
-        rvSessions?.apply {
+        rvSessions.apply {
             layoutManager = LinearLayoutManager(requireContext())
             adapter = sessionAdapter
             itemAnimator = null
@@ -1552,13 +1581,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     private fun refreshDrawerSessionList() {
+        val menu = drawerMenu ?: return
         if (!::sessionAdapter.isInitialized) return
-
-        val drawerMenu = (activity as? MainActivity)?.findViewById<View>(com.hfad.mantou.R.id.drawerMenu)
-        val titleView = drawerMenu?.findViewById<TextView>(com.hfad.mantou.R.id.tvSessionSectionTitle)
-        val emptyView = drawerMenu?.findViewById<TextView>(com.hfad.mantou.R.id.tvEmptySessions)
-        val archiveButton = drawerMenu?.findViewById<ImageButton>(com.hfad.mantou.R.id.btnArchiveToggle)
-
+        val drawerSearchQuery = menu.etSessionSearch.text.toString().trim()
         val source = if (drawerSearchQuery.isNotBlank()) {
             (activeSessions + archivedSessions).distinctBy { it.sessionId }
         } else if (showArchivedSessions) {
@@ -1572,25 +1597,18 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             source.filter { it.title.contains(drawerSearchQuery, ignoreCase = true) }
         }
 
-        titleView?.text = when {
+        menu.tvSessionSectionTitle.text = when {
             drawerSearchQuery.isNotBlank() -> "搜索结果"
             showArchivedSessions -> "归档对话"
-            else -> "最近对话"
+            else -> "对话记录"
         }
-        emptyView?.text = when {
-            drawerSearchQuery.isNotBlank() -> "没有匹配的会话"
-            showArchivedSessions -> "暂无归档会话"
-            else -> "暂无会话"
+        menu.tvEmptySessions.text = when {
+            drawerSearchQuery.isNotBlank() -> "没有匹配的对话"
+            showArchivedSessions -> "暂无归档对话"
+            else -> "暂无记录"
         }
-        emptyView?.visibility = if (visibleSessions.isEmpty()) View.VISIBLE else View.GONE
-
-        val accentColor = if (showArchivedSessions) {
-            ContextCompat.getColor(requireContext(), R.color.mt_primary)
-        } else {
-            ContextCompat.getColor(requireContext(), R.color.mt_text_primary)
-        }
-        archiveButton?.imageTintList = ColorStateList.valueOf(accentColor)
-        archiveButton?.contentDescription = if (showArchivedSessions) "返回最近对话" else "查看归档"
+        menu.tvEmptySessions.isVisible = visibleSessions.isEmpty()
+        menu.rvSessions.isVisible = visibleSessions.isNotEmpty()
 
         sessionAdapter.setRunningSessionIds(runningSessionIds)
         sessionAdapter.submitList(visibleSessions)
@@ -1712,7 +1730,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         val context = requireContext()
         val editor = context.dialogField(
             hint = "消息内容",
-            value = message.content,
+            value = if (viewModel.chatMode == ChatMode.CHAT_ONLY) {
+                ChatContextFormatter.contentForContext(message, ChatMode.CHAT_ONLY)
+            } else message.content,
             input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
             multiline = true
@@ -1730,7 +1750,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 if (newContent.isBlank()) {
                     dialog.showFieldError("消息不能为空")
                 } else {
-                    viewModel.editUserMessageAndRegenerate(message.messageId, newContent)
+                    viewModel.editUserMessageAndRegenerate(message.messageId, newContent, viewModel.chatMode)
                     Toast.makeText(context, "已重新发送", Toast.LENGTH_SHORT).show()
                     dialog.dismiss()
                 }
@@ -1782,15 +1802,19 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             }
         )
 
+        val chatLayout = ChatLayoutManager(requireContext()) {
+            !isChatScrollActive && _chatBinding != null && !isSelectingChatText()
+        }
         chatBinding.rvChat.apply {
-            layoutManager = LinearLayoutManager(requireContext())
+            layoutManager = chatLayout
             adapter = chatAdapter
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                     super.onScrollStateChanged(recyclerView, newState)
                     isChatScrollActive = newState != RecyclerView.SCROLL_STATE_IDLE
-                    if (newState == RecyclerView.SCROLL_STATE_DRAGGING && chatAdapter.itemCount > 0) {
-                        setChatComposerCompact(true)
+                    if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                        chatLayout.onUserDrag()
+                        if (chatAdapter.itemCount > 0) setChatComposerCompact(true)
                     }
                     if (!isChatScrollActive) {
                         pendingMessagesWhileScrolling?.let { pendingMessages ->
@@ -1842,7 +1866,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
 
         // 观察所有会话列表
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             viewModel.allSessions.collect { sessions ->
                 activeSessions = sessions
                 refreshDrawerSessionList()
@@ -1850,7 +1874,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
 
         // 观察已归档会话列表
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             viewModel.archivedSessions.collect { sessions ->
                 archivedSessions = sessions
                 refreshDrawerSessionList()
@@ -1920,8 +1944,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         // 观察当前活跃模型名称
         viewModel.activeModelName.observe(viewLifecycleOwner) { modelName ->
             val name = modelName?.takeIf { it.isNotBlank() }
-            editorBinding.etInput.hint = if (name == null) "请先配置模型" else "输入消息"
-            updateCompactChatInput()
+            updateChatInputHint(name)
             renderActiveModel(name)
             val providerId = ActiveModelStore.getActiveProviderId(requireContext())
             if (providerId != null && name != null) {
@@ -1934,9 +1957,6 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                     }
                 }
             }
-            binding.chatTab.contentDescription = modelName
-                ?.let { "聊天机器人，当前模型 $it" }
-                ?: "聊天机器人，请配置模型"
         }
 
         // 观察未配置模型事件
@@ -2357,13 +2377,13 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             isVoiceRecording -> {
                 button.isEnabled = true
                 button.alpha = 1f
-                button.imageTintList = ColorStateList.valueOf(Color.rgb(230, 83, 83))
+                button.imageTintList = ColorStateList.valueOf(button.context.getColor(R.color.mt_error))
                 button.contentDescription = "结束语音输入"
             }
             isVoiceTranscribing -> {
                 button.isEnabled = false
                 button.alpha = 0.55f
-                button.imageTintList = ColorStateList.valueOf(Color.rgb(112, 124, 145))
+                button.imageTintList = ColorStateList.valueOf(button.context.getColor(R.color.mt_text_secondary))
                 button.contentDescription = "正在识别语音"
             }
             else -> {
@@ -2418,7 +2438,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         header.addView(
             TextView(requireContext()).apply {
                 text = "上下文控制"
-                textSize = 20f
+                textSize = 18f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(context.getColor(R.color.mt_text_primary))
                 ViewCompat.setAccessibilityHeading(this, true)
@@ -2452,10 +2472,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             background = context.dialogShape(R.color.mt_dialog_control, 14)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        val currentValue = createStatValue(formatNumber(currentContextTokens), Color.rgb(45, 52, 68))
-        val consumedValue = createStatValue(formatConsumedTokens(), Color.rgb(190, 112, 46))
-        val targetValue = createStatValue(formatNumber(currentLimit), Color.rgb(58, 132, 226))
-        val percentValue = createStatValue(formatPercent(currentContextTokens, currentLimit), Color.rgb(65, 145, 126))
+        val currentValue = createStatValue(formatNumber(currentContextTokens), requireContext().getColor(R.color.mt_text_primary))
+        val consumedValue = createStatValue(formatConsumedTokens(), requireContext().getColor(R.color.mt_text_primary))
+        val targetValue = createStatValue(formatNumber(currentLimit), requireContext().getColor(R.color.mt_primary_dark))
+        val percentValue = createStatValue(formatPercent(currentContextTokens, currentLimit), requireContext().getColor(R.color.mt_success))
         statsCard.addView(createStatRow(
             createStatColumn("当前上下文", currentValue),
             createStatColumn("累计消耗", consumedValue)
@@ -2539,7 +2559,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             TextView(requireContext()).apply {
                 text = "精确阈值"
                 textSize = 15f
-                setTextColor(Color.rgb(111, 119, 137))
+                setTextColor(context.getColor(R.color.mt_text_secondary))
             },
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -2571,7 +2591,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                     "范围 ${formatNumber(ContextLimitStore.MIN_TOKEN_LIMIT)} - " +
                     "${formatNumber(ContextLimitStore.MAX_TOKEN_LIMIT)}；≈ 表示供应商未返回 usage 时的估算值"
                 textSize = 14f
-                setTextColor(Color.rgb(150, 158, 176))
+                setTextColor(context.getColor(R.color.mt_text_muted))
             },
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2592,7 +2612,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 gravity = Gravity.CENTER
                 textSize = 17f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.rgb(112, 124, 145))
+                setTextColor(context.getColor(R.color.mt_text_secondary))
                 background = context.dialogShape(R.color.mt_dialog_control, 13)
             },
             LinearLayout.LayoutParams(dp(27), dp(27))
@@ -2601,7 +2621,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             TextView(requireContext()).apply {
                 text = "已自动保存"
                 textSize = 17f
-                setTextColor(Color.rgb(112, 124, 145))
+                setTextColor(context.getColor(R.color.mt_text_secondary))
             },
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -2638,7 +2658,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 ))
                 button.background = requireContext().dialogRipple(
                     if (selected) R.color.mt_primary_dark else R.color.mt_dialog_control,
-                    13,
+                    24,
                     onDark = selected
                 )
             }
@@ -2748,7 +2768,8 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
             messages = sourceMessages,
             draftText = editorBinding.etInput.text?.toString().orEmpty(),
             selectedImageCount = selectedAttachments.count { it.isImage },
-            systemPrompt = cachedChatSystemPrompt
+            systemPrompt = cachedChatSystemPrompt,
+            mode = viewModel.chatMode
         )
         updateContextProgressIndicator()
     }
@@ -2780,7 +2801,7 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
                 text = label
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.rgb(122, 133, 153))
+                setTextColor(context.getColor(R.color.mt_text_secondary))
                 gravity = Gravity.CENTER
             })
             addView(valueView, LinearLayout.LayoutParams(
@@ -2805,13 +2826,13 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
 
     private fun divider(): View {
         return View(requireContext()).apply {
-            background = ColorDrawable(Color.rgb(232, 236, 244))
+            background = ColorDrawable(context.getColor(R.color.mt_outline))
         }
     }
 
     private fun verticalDivider(): View {
         return View(requireContext()).apply {
-            background = ColorDrawable(Color.rgb(232, 236, 244))
+            background = ColorDrawable(context.getColor(R.color.mt_outline))
             layoutParams = LinearLayout.LayoutParams(dp(1), dp(58)).apply {
                 leftMargin = dp(4)
                 rightMargin = dp(4)
@@ -2998,6 +3019,10 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         }
         val text = editorBinding.etInput.text?.toString()?.trim() ?: ""
         val attachments = selectedAttachments.toList()
+        if (viewModel.chatMode == ChatMode.CHAT_ONLY && attachments.any { !it.isImage }) {
+            Toast.makeText(requireContext(), "纯聊天只支持图片，请移除其他文件或切换到 Agent 模式。", Toast.LENGTH_SHORT).show()
+            return
+        }
         
         // 检查是否有内容
         if (text.isEmpty() && attachments.isEmpty()) {
@@ -3012,8 +3037,9 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
         hideKeyboard()
 
         viewModel.sendMessage(
-            content = text.ifEmpty { if (attachments.all { it.isImage }) "请帮我分析这张图片" else "" },
-            attachments = attachments
+            content = text,
+            attachments = attachments,
+            mode = viewModel.chatMode
         )
     }
 
@@ -3034,15 +3060,27 @@ class MainFragment : Fragment(), CameraPhotoBridge.Host {
     }
 
     override fun onDestroyView() {
+        isChatScrollActive = false
+        pendingMessagesWhileScrolling = null
         isInputActive = false
         composerInMotion = false
         openKeyboardAfterExpansion = false
         modelPickerDialog?.dismiss()
         modelPickerDialog = null
+        chatModeMenu?.dismiss()
+        chatModeMenu = null
         actionMenuDialog?.dismiss()
         actionMenuDialog = null
         codeEditorDialog?.dismiss()
         codeEditorDialog = null
+        drawerMenu?.let { menu ->
+            menu.etSessionSearch.removeTextChangedListener(drawerSearchWatcher)
+            menu.btnHistoryMore.setOnClickListener(null)
+            menu.btnNewConversation.setOnClickListener(null)
+            menu.rvSessions.adapter = null
+        }
+        drawerSearchWatcher = null
+        drawerMenu = null
         super.onDestroyView()
         cancelVoiceInput()
         CameraPhotoBridge.detach(this)

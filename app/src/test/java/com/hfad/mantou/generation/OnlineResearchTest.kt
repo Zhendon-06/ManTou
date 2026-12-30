@@ -34,6 +34,24 @@ class OnlineResearchTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
+    fun imageBriefDrivesWebResearchWithoutSendingImagesOrAttachmentPaths() = runBlocking {
+        val research = OnlineResearch(fakeApi { req ->
+            val query = JsonParser.parseString(Buffer().apply { req.body!!.writeTo(this) }.readUtf8()).asJsonObject
+            assertEquals("数独规则", query["query"].asString)
+            req.json("""{"results":[{"url":"https://example.com/rules","title":"规则"}]}""")
+        })
+        val results = research.find(IMAGE_ONLY_MESSAGE, OnlineSearchSettings(true, ""), true, CONFIG, "test", {
+            val input = JsonParser.parseString(it.messages.last().content as String).asJsonObject
+            assertEquals("实现九宫格数独", input["imagePlan"].asString)
+            flowOf(StreamEvent.Content("""{"web":["/linux/image/a.png","data:image/jpeg;base64,AA","name@example.org","13812345678","数独规则"],"images":[]}"""), StreamEvent.Done)
+        }, imagePlan = "实现九宫格数独")
+        assertTrue(results.planningContext().contains("规则"))
+        val offline = research.find("照图做，只用我上传的图片", OnlineSearchSettings(true, ""), true, CONFIG, "test",
+            { error("No query for a local-only task") }, imagePlan = "实现九宫格数独")
+        assertTrue(offline.pages.isEmpty())
+    }
+
+    @Test
     fun webFindingsAreBoundedAndCredentialsStayInTheTavilyHeader() = runBlocking {
         var total = 0
         val research = OnlineResearch(fakeApi { req ->

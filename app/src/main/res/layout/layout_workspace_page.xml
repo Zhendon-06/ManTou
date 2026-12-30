@@ -6,7 +6,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/mt_background"
-    android:paddingHorizontal="18dp">
+    android:paddingHorizontal="@dimen/mt_page_gutter">
 
     <LinearLayout
         android:id="@+id/workspacePathBar"
@@ -37,8 +37,10 @@
             android:layout_weight="1"
             android:text="/workspace"
             android:textColor="@color/mt_text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:maxLines="1"
+            android:ellipsize="middle"
+            android:textSize="16sp"
+            android:fontFamily="sans-serif-medium" />
     </LinearLayout>
 
     <com.google.android.material.card.MaterialCardView
@@ -47,10 +49,10 @@
         android:layout_height="0dp"
         android:layout_marginTop="16dp"
         android:layout_marginBottom="24dp"
-        app:cardBackgroundColor="@color/mt_glass_card_fill"
+        app:cardBackgroundColor="@color/mt_surface"
         app:strokeColor="@color/mt_glass_outline"
-        app:strokeWidth="1dp"
-        app:cardCornerRadius="20dp"
+        app:strokeWidth="0dp"
+        app:cardCornerRadius="@dimen/mt_panel_radius"
         app:cardElevation="0dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"

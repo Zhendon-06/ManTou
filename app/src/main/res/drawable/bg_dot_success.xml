@@ -1,6 +1,6 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
-    <solid android:color="#27AE60" />
+    <solid android:color="@color/mt_success" />
     <size
         android:width="10dp"
         android:height="10dp" />

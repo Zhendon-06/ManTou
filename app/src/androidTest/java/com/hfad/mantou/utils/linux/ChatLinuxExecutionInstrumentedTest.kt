@@ -46,6 +46,92 @@ import java.util.concurrent.ConcurrentLinkedQueue
 @RunWith(AndroidJUnit4::class)
 class ChatLinuxExecutionInstrumentedTest {
     @Test
+    fun imageOnlyClarificationReusesPhotoBeforeResearchAndProjectPlanning() = checkImagePlanning(clarify = true)
+
+    @Test
+    fun imageOnlyReferenceStartsPlanningDirectlyWithSearchDisabled() = checkImagePlanning(clarify = false)
+
+    private fun checkImagePlanning(clarify: Boolean) = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val database = AppDatabase.getDatabase(app)
+        val repository = ChatRepository(database.chatDao())
+        val session = repository.createSession("Image planning test")
+        val provider = database.providerDao().insertProvider(ProviderEntity(name = "Fixture", baseUrl = "https://localhost"))
+        val previousProvider = ActiveModelStore.getActiveProviderId(app)
+        val previousModel = ActiveModelStore.getActiveModelName(app)
+        val previousSearch = OnlineSearchSettingsStore.load(app)
+        val image = Files.createTempFile(app.cacheDir.toPath(), "photo-", ".png").toFile()
+        val planning = CompletableDeferred<ChatRequest>()
+        val calls = ConcurrentLinkedQueue<ChatRequest>()
+        val runtime = ChatSessionRuntime(app, saveAttachment = { _, _, _ -> "/linux/image/fixture.png" }) { _, request ->
+            flow {
+                calls.add(request)
+                val reply = when (request.diagnosticContext?.operation) {
+                    "image.plan" -> if (!clarify) {
+                        """{"intent":"generate_app","plan":"照图实现计时器","assets":[]}"""
+                    } else if (calls.size == 1) {
+                        """{"intent":"clarify","question":"做相册还是用作计时器背景？"}"""
+                    } else {
+                        """{"intent":"generate_app","plan":"图1作为计时器背景","assets":[1]}"""
+                    }
+                    "search.plan" -> """{"web":[],"images":[]}"""
+                    else -> {
+                        planning.complete(request)
+                        kotlinx.coroutines.awaitCancellation()
+                    }
+                }
+                emit(StreamEvent.Content(reply))
+                emit(StreamEvent.Done)
+            }
+        }
+        try {
+            val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+            image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            ActiveModelStore.setActive(app, provider, "vision-fixture")
+            OnlineSearchSettingsStore.save(app, previousSearch.copy(enabled = false))
+            withContext(Dispatchers.Main) {
+                runtime.switchToSession(session)
+                runtime.sendMessage("", imageUris = listOf(Uri.fromFile(image)))
+            }
+            if (clarify) {
+                withTimeout(30_000) {
+                    withContext(Dispatchers.Main) { while (runtime.isLoading.value == true) delay(50) }
+                }
+                val history = repository.getMessagesBySessionIdOnce(session)
+                assertTrue(history.first().content.startsWith("[图片]"))
+                assertEquals("做相册还是用作计时器背景？", history.last().content)
+                assertEquals(1, calls.size)
+                OnlineSearchSettingsStore.save(app, previousSearch.copy(enabled = true))
+                withContext(Dispatchers.Main) { runtime.sendMessage("第二个") }
+            }
+            val structure = withTimeout(60_000) { planning.await() }
+            val requirement = structure.messages.last().content.toString()
+            val operations = calls.map { it.diagnosticContext?.operation }
+            if (clarify) {
+                assertEquals(listOf("image.plan", "image.plan", "search.plan", "harness.plan.structure"), operations)
+                assertTrue(calls.drop(2).all { "图1作为计时器背景" in it.messages.last().content.toString() })
+                assertTrue("assets/input/" in requirement)
+            } else {
+                assertEquals(listOf("image.plan", "harness.plan.structure"), operations)
+                assertTrue("照图实现计时器" in requirement)
+                assertFalse("assets/input/" in requirement)
+            }
+            assertTrue(calls.take(if (clarify) 2 else 1).all { Gson().toJson(it).contains("data:image/jpeg;base64,") })
+            assertFalse("data:image" in requirement)
+        } finally {
+            withContext(Dispatchers.Main) { runtime.deleteSession(session) }
+            database.providerDao().deleteProvider(provider)
+            if (previousProvider != null && previousModel != null) {
+                ActiveModelStore.setActive(app, previousProvider, previousModel)
+            } else ActiveModelStore.clear(app)
+            OnlineSearchSettingsStore.save(app, previousSearch)
+            image.delete()
+        }
+        Unit
+    }
+
+    @Test
     fun firstSendHidesGreetingAndEntersChatImmediately() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val runtime = ChatSessionRuntime.get(app)

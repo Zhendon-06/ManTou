@@ -8,7 +8,7 @@
     android:clickable="true"
     android:focusable="true"
     app:cardBackgroundColor="@color/mt_surface"
-    app:cardCornerRadius="14dp"
+    app:cardCornerRadius="@dimen/mt_field_radius"
     app:cardElevation="0dp"
     app:strokeColor="@color/mt_outline"
     app:strokeWidth="1dp">

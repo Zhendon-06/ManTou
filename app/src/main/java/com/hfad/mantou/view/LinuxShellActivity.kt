@@ -5,8 +5,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -30,14 +28,7 @@ class LinuxShellActivity : AppCompatActivity() {
         enableEdgeToEdge()
         binding = ActivityLinuxShellBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
-            val padding = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
-            )
-            view.setPadding(padding.left, padding.top, padding.right, padding.bottom)
-            insets
-        }
+        applyPageInsets(binding.root)
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.toolbar.menu.add(R.string.linux_shell_clear).setOnMenuItemClickListener {
             binding.shellOutput.text = ""

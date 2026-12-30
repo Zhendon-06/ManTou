@@ -129,16 +129,9 @@ class WorkspaceFileAdapter(
             binding.tvNodeName.text = node.name
             val isSelected = node.displayPath == selectedFilePath
             binding.root.isSelected = isSelected
-            if (onDirectoryClick != null) {
-                binding.root.setBackgroundResource(
-                    if (isSelected) R.drawable.bg_workspace_directory_selected else 0
-                )
-            } else {
-                binding.root.setBackgroundColor(
-                    if (isSelected) binding.root.context.getColor(R.color.mt_generate_surface_soft)
-                    else Color.TRANSPARENT
-                )
-            }
+            binding.root.setBackgroundResource(
+                if (isSelected) R.drawable.bg_workspace_directory_selected else 0
+            )
             applyTextColor()
             binding.ivNodeIcon.setImageResource(
                 if (node.isDirectory) R.drawable.ic_folder_outline else R.drawable.ic_file_markdown
@@ -149,7 +142,7 @@ class WorkspaceFileAdapter(
             binding.indentSpace.layoutParams = indentParams
 
             val canExpand = node.isDirectory && node.children.isNotEmpty()
-            binding.ivNodeChevron.visibility = if (canExpand) View.VISIBLE else View.INVISIBLE
+            binding.ivNodeChevron.isVisible = canExpand
             if (canExpand) {
                 val chevron = if (expandedPaths.contains(node.displayPath)) {
                     R.drawable.ic_chevron_up

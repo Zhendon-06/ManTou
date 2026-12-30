@@ -20,9 +20,12 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:text="还没有生成的网页应用"
+        android:text="@string/desktop_loading"
         android:textColor="@color/mt_text_secondary"
-        android:textSize="14sp"
-        android:visibility="gone" />
+        android:textSize="16sp"
+        android:gravity="center"
+        android:drawableTop="@drawable/ic_empty_desktop"
+        android:drawablePadding="16dp"
+        android:visibility="visible" />
 
 </FrameLayout>

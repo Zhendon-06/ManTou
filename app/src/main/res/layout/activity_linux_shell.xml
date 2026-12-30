@@ -9,19 +9,19 @@
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
+        style="@style/Widget.ManTou.Toolbar"
         app:navigationContentDescription="@string/linux_file_back"
-        app:navigationIcon="@drawable/ic_arrow_back"
-        app:navigationIconTint="@color/mt_text_primary"
-        app:title="@string/linux_shell_title"
-        app:titleTextColor="@color/mt_text_primary" />
+        app:title="@string/linux_shell_title" />
 
     <TextView
         android:id="@+id/shellDirectory"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/mt_surface"
+        android:layout_marginHorizontal="6dp"
+        android:drawableStart="@drawable/ic_terminal"
+        android:drawablePadding="10dp"
+        android:drawableTint="@color/mt_text_secondary"
+        android:gravity="center_vertical"
         android:ellipsize="middle"
         android:fontFamily="monospace"
         android:maxLines="1"
@@ -35,6 +35,10 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:layout_marginHorizontal="@dimen/mt_page_gutter"
+        android:layout_marginVertical="8dp"
+        android:background="@drawable/bg_settings_panel"
+        android:clipToOutline="true"
         android:fillViewport="true">
 
         <TextView
@@ -44,6 +48,7 @@
             android:fontFamily="monospace"
             android:gravity="top|start"
             android:padding="16dp"
+            android:lineSpacingExtra="3dp"
             android:saveEnabled="false"
             android:textColor="@color/mt_text_primary"
             android:textIsSelectable="true"
@@ -63,8 +68,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="bottom"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="@dimen/mt_page_gutter"
         android:paddingVertical="8dp">
 
         <EditText
@@ -75,6 +82,10 @@
             android:layout_weight="1"
             android:fontFamily="monospace"
             android:gravity="start|center_vertical"
+            android:background="@drawable/bg_settings_panel"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:textColorHint="@color/mt_text_secondary"
             android:hint="@string/linux_shell_hint"
             android:importantForAutofill="no"
             android:inputType="textMultiLine|textNoSuggestions"
@@ -89,6 +100,10 @@
             style="@style/Widget.ManTou.CapsuleButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:elevation="2dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="48dp"
             android:text="@string/linux_shell_run" />
     </LinearLayout>
 </LinearLayout>

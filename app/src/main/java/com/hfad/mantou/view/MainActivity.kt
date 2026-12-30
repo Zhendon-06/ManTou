@@ -6,17 +6,19 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.drawerlayout.widget.DrawerLayout
-import androidx.recyclerview.widget.RecyclerView
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.divider.MaterialDividerItemDecoration
 import com.hfad.mantou.R
+import com.hfad.mantou.databinding.LayoutDrawerMenuBinding
 import com.hfad.mantou.service.HarnessForegroundService
 import com.hfad.mantou.utils.linux.LinuxWorkspaceDisk
 import kotlinx.coroutines.CancellationException
@@ -50,10 +52,9 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         drawerLayout = findViewById(R.id.drawerLayout)
-        drawerLayout.setScrimColor(Color.TRANSPARENT)
 
         // 主内容保持 edge-to-edge，顶部状态栏 inset 由各页面自己的浮层处理。
-        val mainView = findViewById<android.view.View>(R.id.main)
+        val mainView = findViewById<View>(R.id.main)
         ViewCompat.setOnApplyWindowInsetsListener(mainView) { v, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             v.setPadding(systemBars.left, 0, systemBars.right, 0)
@@ -61,23 +62,49 @@ class MainActivity : AppCompatActivity() {
         }
         mainView.post(::dispatchHarnessNotificationIntent)
 
-        val drawerMenu = findViewById<android.view.View>(R.id.drawerMenu)
-        val sessionDivider = MaterialDividerItemDecoration(this, RecyclerView.VERTICAL).apply {
-            setDividerColorResource(this@MainActivity, R.color.mt_outline)
-            isLastItemDecorated = false
+        val menu = LayoutDrawerMenuBinding.bind(findViewById(R.id.drawerMenu))
+        val drawerMenu = menu.root
+        val controller = WindowCompat.getInsetsController(window, drawerLayout)
+        fun dismissKeyboard(view: View) {
+            controller.hide(WindowInsetsCompat.Type.ime())
+            view.clearFocus()
         }
-        drawerMenu.findViewById<RecyclerView>(R.id.rvSessions).addItemDecoration(sessionDivider)
+        menu.etSessionSearch.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_SEARCH) return@setOnEditorActionListener false
+            dismissKeyboard(menu.etSessionSearch)
+            true
+        }
+        drawerLayout.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerSlide(drawerView: View, slideOffset: Float) {
+                // 抽屉完全关闭时搜索框可能已经失焦，趁它还可见就收起输入法。
+                when {
+                    slideOffset < 1f && menu.etSessionSearch.hasFocus() -> dismissKeyboard(menu.etSessionSearch)
+                    slideOffset > 0f && mainView.hasFocus() -> dismissKeyboard(mainView)
+                }
+            }
+
+            override fun onDrawerOpened(drawerView: View) {
+                applySystemBarIconAppearance()
+            }
+
+            override fun onDrawerClosed(drawerView: View) {
+                applySystemBarIconAppearance()
+            }
+        })
 
         // 处理侧边菜单的状态栏 padding
         val drawerMenuBasePaddingTop = drawerMenu.paddingTop
         val drawerMenuBasePaddingBottom = drawerMenu.paddingBottom
+        val horizontalPadding = drawerMenu.paddingStart
         ViewCompat.setOnApplyWindowInsetsListener(drawerMenu) { v, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            menu.btnNewConversation.isVisible = imeBottom <= systemBars.bottom
             v.setPadding(
-                v.paddingLeft,
+                horizontalPadding + systemBars.left,
                 systemBars.top + drawerMenuBasePaddingTop,
-                v.paddingRight,
-                systemBars.bottom + drawerMenuBasePaddingBottom
+                horizontalPadding + systemBars.right,
+                maxOf(imeBottom, systemBars.bottom + drawerMenuBasePaddingBottom)
             )
             insets
         }
@@ -94,7 +121,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        findViewById<android.view.View>(R.id.main).post(::dispatchHarnessNotificationIntent)
+        findViewById<View>(R.id.main).post(::dispatchHarnessNotificationIntent)
     }
 
     internal fun dispatchHarnessNotificationIntent() {
@@ -125,9 +152,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applySystemBarIconAppearance() {
+        val historyOpen = ::drawerLayout.isInitialized && drawerLayout.isDrawerOpen(GravityCompat.START)
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = useDarkStatusBarIcons
-            isAppearanceLightNavigationBars = useDarkNavigationBarIcons
+            isAppearanceLightStatusBars = historyOpen || useDarkStatusBarIcons
+            isAppearanceLightNavigationBars = historyOpen || useDarkNavigationBarIcons
         }
     }
 

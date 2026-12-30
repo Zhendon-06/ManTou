@@ -19,8 +19,6 @@ import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import com.hfad.mantou.R
 import com.hfad.mantou.data.preferences.AppearanceSettingsStore
 import com.hfad.mantou.data.preferences.WallpaperStore
@@ -65,11 +63,7 @@ class AppearanceSettingsActivity : AppCompatActivity() {
         binding = ActivityAppearanceSettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        ViewCompat.setOnApplyWindowInsetsListener(binding.main) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
-        }
+        applyPageInsets(binding.root)
 
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.btnChooseWallpaper.setOnClickListener {
@@ -193,6 +187,7 @@ class AppearanceSettingsActivity : AppCompatActivity() {
         val maskStrengthLabel = if (settings.hasFixedTextColor) "蒙版强度" else "蒙版强度上限"
         binding.tvMaskStrengthTitle.text = "$maskStrengthLabel  ${formatNumber(settings.maskStrength, 2)}"
         binding.tvMaskToneTitle.text = "蒙版明暗  ${formatNumber(settings.maskTone, 2)}"
+        binding.tvPreviewText.textSize = settings.chatTextSizeSp
         binding.tvTextSizeTitle.text = "聊天文本大小  ${formatNumber(settings.chatTextSizeSp, 1)}sp"
     }
 
@@ -209,6 +204,7 @@ class AppearanceSettingsActivity : AppCompatActivity() {
             )
         }
         val analysis = AutoContrastColor.analyze(this, settings, binding.ivWallpaperPreview.drawable)
+        binding.tvPreviewText.setTextColor(if (settings.hasFixedTextColor) settings.chatTextColor else analysis.textColor)
         binding.wallpaperPreviewMask.setBackgroundColor(analysis.maskColor)
         binding.wallpaperPreviewMask.visibility =
             if (binding.ivWallpaperPreview.visibility == View.VISIBLE && Color.alpha(analysis.maskColor) > 0) {

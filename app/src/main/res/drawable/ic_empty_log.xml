@@ -1,0 +1,12 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="62dp" android:height="62dp">
+        <shape android:shape="oval">
+            <solid android:color="@color/mt_empty_circle" />
+        </shape>
+    </item>
+    <item
+        android:width="28dp"
+        android:height="28dp"
+        android:drawable="@drawable/ic_file_outline"
+        android:gravity="center" />
+</layer-list>

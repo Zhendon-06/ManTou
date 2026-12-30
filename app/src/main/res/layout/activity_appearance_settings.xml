@@ -9,23 +9,17 @@
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:background="@color/mt_background"
-        app:navigationIcon="@drawable/ic_arrow_back"
-        app:navigationIconTint="@color/mt_text_primary"
-        app:title="外观设置"
-        app:titleCentered="true"
-        app:titleTextColor="@color/mt_text_primary"
-        app:titleTextAppearance="@style/TextAppearance.Material3.TitleMedium" />
+        style="@style/Widget.ManTou.Toolbar"
+        app:title="外观设置" />
 
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:scrollbarStyle="outsideOverlay"
         android:clipToPadding="false"
         android:overScrollMode="never"
-        android:paddingHorizontal="14dp"
+        android:paddingHorizontal="@dimen/mt_page_gutter"
         android:paddingBottom="16dp">
 
         <LinearLayout
@@ -34,36 +28,17 @@
             android:clipChildren="false"
             android:orientation="vertical">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+            <TextView
+                style="@style/Widget.ManTou.Section"
                 android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="背景壁纸"
-                    android:textColor="@color/mt_text_muted"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@color/mt_outline" />
-            </LinearLayout>
+                android:text="背景壁纸" />
 
             <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="400dp"
-                android:layout_marginTop="13dp"
+                android:layout_height="216dp"
                 android:background="@drawable/bg_wallpaper_preview"
                 android:clipToOutline="true"
-                android:padding="1dp">
+                android:foreground="@drawable/bg_wallpaper_border">
 
                 <ImageView
                     android:id="@+id/ivWallpaperPreview"
@@ -77,6 +52,28 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="16dp">
+
+                    <ImageView
+                        android:layout_width="72dp"
+                        android:layout_height="72dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/mantou" />
+
+                    <TextView
+                        android:id="@+id/tvPreviewText"
+                        style="@style/Widget.ManTou.Label"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:text="今天有什么可以帮您？" />
+                </LinearLayout>
             </FrameLayout>
 
             <TextView
@@ -84,10 +81,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="7dp"
+                android:gravity="center"
                 android:ellipsize="middle"
                 android:maxLines="1"
                 android:textColor="@color/mt_text_secondary"
-                android:textSize="10sp" />
+                android:textSize="13sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -99,224 +97,152 @@
 
                 <TextView
                     android:id="@+id/btnChooseWallpaper"
-                    style="@style/Widget.ManTou.Capsule.Small"
+                    style="@style/Widget.ManTou.Action"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_marginEnd="5dp"
+                    android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:clickable="true"
-                    android:clipToOutline="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    android:gravity="center"
-                    android:text="选择壁纸"
-                    android:textColor="@color/mt_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:text="选择壁纸" />
 
                 <TextView
                     android:id="@+id/btnClearWallpaper"
-                    style="@style/Widget.ManTou.Capsule.Small"
+                    style="@style/Widget.ManTou.Action"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_marginStart="5dp"
+                    android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:clickable="true"
-                    android:clipToOutline="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    android:gravity="center"
                     android:text="恢复默认"
-                    android:textColor="@color/mt_text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textColor="@color/mt_text_primary" />
             </LinearLayout>
+
+            <TextView
+                style="@style/Widget.ManTou.Section"
+                android:text="壁纸效果" />
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="26dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                style="@style/Widget.ManTou.Panel"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="10dp">
 
                 <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="效果调整"
-                    android:textColor="@color/mt_text_muted"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:id="@+id/tvBlurTitle"
+                    style="@style/Widget.ManTou.Label"
+                    android:layout_marginTop="6dp" />
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@color/mt_outline" />
+                <TextView
+                    style="@style/Widget.ManTou.Description"
+                    android:text="调节图片上方蒙版的柔化程度" />
+
+                <SeekBar
+                    android:id="@+id/seekBlur"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:max="30"
+                    android:progressTint="@color/mt_primary"
+                    android:thumbTint="@color/mt_primary" />
+
+                <TextView
+                    android:id="@+id/tvMaskStrengthTitle"
+                    style="@style/Widget.ManTou.Label"
+                    android:layout_marginTop="10dp" />
+
+                <TextView
+                    style="@style/Widget.ManTou.Description"
+                    android:text="自动模式只取最低必要强度，并限制过度遮挡" />
+
+                <SeekBar
+                    android:id="@+id/seekMaskStrength"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:max="80"
+                    android:progressTint="@color/mt_primary"
+                    android:thumbTint="@color/mt_primary" />
+
+                <TextView
+                    android:id="@+id/tvMaskToneTitle"
+                    style="@style/Widget.ManTou.Label"
+                    android:layout_marginTop="10dp" />
+
+                <TextView
+                    style="@style/Widget.ManTou.Description"
+                    android:text="提亮或压暗蒙版，不会直接修改原图" />
+
+                <SeekBar
+                    android:id="@+id/seekMaskTone"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:max="200"
+                    android:progressTint="@color/mt_primary"
+                    android:thumbTint="@color/mt_primary" />
             </LinearLayout>
 
             <TextView
-                android:id="@+id/tvBlurTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
-                android:textColor="@color/mt_text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                style="@style/Widget.ManTou.Section"
+                android:text="聊天文字" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="调节图片上方蒙版的柔化程度"
-                android:textColor="@color/mt_text_secondary"
-                android:textSize="12sp" />
-
-            <SeekBar
-                android:id="@+id/seekBlur"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="8dp"
-                android:layout_marginTop="8dp"
-                android:max="30"
-                android:progressTint="@color/mt_primary"
-                android:thumbTint="@color/mt_primary" />
-
-            <TextView
-                android:id="@+id/tvMaskStrengthTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:textColor="@color/mt_text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="自动模式只取最低必要强度，并限制过度遮挡"
-                android:textColor="@color/mt_text_secondary"
-                android:textSize="12sp" />
-
-            <SeekBar
-                android:id="@+id/seekMaskStrength"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="8dp"
-                android:layout_marginTop="8dp"
-                android:max="80"
-                android:progressTint="@color/mt_primary"
-                android:thumbTint="@color/mt_primary" />
-
-            <TextView
-                android:id="@+id/tvMaskToneTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:textColor="@color/mt_text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="提亮或压暗蒙版，不会直接修改原图"
-                android:textColor="@color/mt_text_secondary"
-                android:textSize="12sp" />
-
-            <SeekBar
-                android:id="@+id/seekMaskTone"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="8dp"
-                android:layout_marginTop="8dp"
-                android:max="200"
-                android:progressTint="@color/mt_primary"
-                android:thumbTint="@color/mt_primary" />
-
-            <TextView
-                android:id="@+id/tvTextSizeTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:textColor="@color/mt_text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="调整用户消息、AI 回复、生成流程与思考区字号"
-                android:textColor="@color/mt_text_secondary"
-                android:textSize="12sp" />
-
-            <SeekBar
-                android:id="@+id/seekTextSize"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="8dp"
-                android:layout_marginTop="8dp"
-                android:max="100"
-                android:progressTint="@color/mt_primary"
-                android:thumbTint="@color/mt_primary" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
-                android:text="聊天文本颜色"
-                android:textColor="@color/mt_text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="默认会自动跟随背景明暗，也可以改成固定颜色"
-                android:textColor="@color/mt_text_secondary"
-                android:textSize="12sp" />
-
-            <HorizontalScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:clipToPadding="false"
-                android:overScrollMode="never"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:id="@+id/colorOptions"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal" />
-            </HorizontalScrollView>
-
-            <EditText
-                android:id="@+id/etCustomColor"
-                android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:layout_marginTop="16dp"
-                android:background="@drawable/bg_appearance_input"
-                android:hint="自定义色号"
-                android:inputType="text"
-                android:maxLines="1"
+            <LinearLayout
+                style="@style/Widget.ManTou.Panel"
                 android:paddingHorizontal="16dp"
-                android:textColor="@color/mt_text_primary"
-                android:textColorHint="@color/mt_text_muted"
-                android:textSize="15sp" />
+                android:paddingVertical="10dp">
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="图片会在聊天背景中尽量贴近预览效果。"
-                android:textColor="@color/mt_text_secondary"
-                android:textSize="12sp" />
+                <TextView
+                    android:id="@+id/tvTextSizeTitle"
+                    style="@style/Widget.ManTou.Label"
+                    android:layout_marginTop="6dp" />
+
+                <TextView
+                    style="@style/Widget.ManTou.Description"
+                    android:text="调整用户消息、AI 回复、生成流程与思考区字号" />
+
+                <SeekBar
+                    android:id="@+id/seekTextSize"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:max="100"
+                    android:progressTint="@color/mt_primary"
+                    android:thumbTint="@color/mt_primary" />
+
+                <TextView
+                    style="@style/Widget.ManTou.Label"
+                    android:layout_marginTop="10dp"
+                    android:text="聊天文本颜色" />
+
+                <TextView
+                    style="@style/Widget.ManTou.Description"
+                    android:text="默认会自动跟随背景明暗，也可以改成固定颜色" />
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:clipToPadding="false"
+                    android:overScrollMode="never"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/colorOptions"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <EditText
+                    android:id="@+id/etCustomColor"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_appearance_input"
+                    android:hint="自定义色号"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:paddingHorizontal="16dp"
+                    android:textColor="@color/mt_text_primary"
+                    android:textColorHint="@color/mt_text_muted"
+                    android:textSize="15sp" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

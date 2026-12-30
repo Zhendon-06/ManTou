@@ -8,8 +8,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.hfad.mantou.databinding.ActivityWorkspaceMemorySettingsBinding
 import com.hfad.mantou.utils.AgentWorkspace
@@ -27,11 +25,7 @@ class WorkspaceMemorySettingsActivity : AppCompatActivity() {
         binding = ActivityWorkspaceMemorySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        ViewCompat.setOnApplyWindowInsetsListener(binding.main) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
-        }
+        applyPageInsets(binding.root)
 
         binding.toolbar.setNavigationOnClickListener { finish() }
         loadDocuments()

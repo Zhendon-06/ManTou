@@ -16,7 +16,8 @@
         android:fontFamily="sans-serif-medium"
         android:text="@string/chat_choose_workspace_directory"
         android:textColor="@color/mt_text_primary"
-        android:textSize="20sp" />
+        android:textSize="18sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/tvDirectoryPath"
@@ -43,6 +44,11 @@
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_appearance_input"
+            android:minHeight="48dp"
+            android:paddingHorizontal="14dp"
+            android:textSize="15sp"
+            android:textColor="@color/mt_text_primary"
             android:inputType="textNoSuggestions"
             android:singleLine="true" />
 
@@ -50,6 +56,7 @@
             android:id="@+id/btnConfirmTransfer"
             style="@style/Widget.ManTou.SheetButton"
             android:layout_width="wrap_content"
+            android:paddingHorizontal="14dp"
             android:textColor="@color/mt_on_primary"
             app:backgroundTint="@color/mt_dialog_primary_action" />
     </LinearLayout>

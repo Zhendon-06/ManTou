@@ -1,6 +1,7 @@
 package com.hfad.mantou.utils
 
 import com.hfad.mantou.data.ChatMessage
+import com.hfad.mantou.data.ChatMode
 import com.hfad.mantou.data.api.ApiMessage
 import com.hfad.mantou.data.api.ContentPart
 import kotlin.math.roundToInt
@@ -24,7 +25,8 @@ object ContextTokenCounter {
         messages: List<ChatMessage>,
         draftText: String = "",
         selectedImageCount: Int = 0,
-        systemPrompt: String? = null
+        systemPrompt: String? = null,
+        mode: ChatMode = ChatMode.AGENT
     ): Int {
         var total = if (systemPrompt.isNullOrBlank()) {
             0
@@ -34,9 +36,11 @@ object ContextTokenCounter {
         messages.asSequence()
             .filterNot { it.isStreaming }
             .forEach { message ->
-                total += MESSAGE_OVERHEAD_TOKENS + estimateText(ChatContextFormatter.contentForContext(message))
-                if (!message.imagePath.isNullOrBlank()) {
-                    total += IMAGE_TOKENS
+                val text = ChatContextFormatter.contentForContext(message, mode)
+                if (mode == ChatMode.CHAT_ONLY && text.isBlank()) return@forEach
+                total += MESSAGE_OVERHEAD_TOKENS + estimateText(text)
+                if (mode == ChatMode.AGENT && !message.imagePath.isNullOrBlank()) {
+                    total += IMAGE_TOKENS * (1 + message.additionalImagePaths.size)
                 }
             }
 

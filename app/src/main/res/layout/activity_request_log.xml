@@ -9,24 +9,18 @@
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:background="@color/mt_background"
-        app:navigationIcon="@drawable/ic_arrow_back"
-        app:navigationIconTint="@color/mt_text_primary"
+        style="@style/Widget.ManTou.Toolbar"
         app:menu="@menu/menu_request_log"
-        app:title="请求日志"
-        app:titleCentered="true"
-        app:titleTextColor="@color/mt_text_primary"
-        app:titleTextAppearance="@style/TextAppearance.Material3.TitleMedium" />
+        app:title="请求日志" />
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:scrollbarStyle="outsideOverlay"
         android:clipToPadding="false"
         android:overScrollMode="never"
-        android:paddingHorizontal="14dp"
+        android:paddingHorizontal="@dimen/mt_page_gutter"
         android:paddingBottom="16dp">
 
         <LinearLayout
@@ -34,195 +28,159 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+            <TextView
+                style="@style/Widget.ManTou.Section"
                 android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:text="概览" />
 
-                <TextView
-                    android:layout_width="wrap_content"
+            <LinearLayout
+                style="@style/Widget.ManTou.Panel"
+                android:padding="18dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="概览"
-                    android:textColor="@color/mt_text_muted"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@color/mt_outline" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="总数"
+                            android:textColor="@color/mt_text_secondary"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/tvStatTotal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="0"
+                            android:textColor="@color/mt_text_primary"
+                            android:textSize="24sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="1dp"
+                        android:layout_height="32dp"
+                        android:background="@color/mt_outline" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="成功"
+                            android:textColor="@color/mt_text_secondary"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/tvStatSuccess"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="0"
+                            android:textColor="@color/mt_success"
+                            android:textSize="24sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="1dp"
+                        android:layout_height="32dp"
+                        android:background="@color/mt_outline" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="失败"
+                            android:textColor="@color/mt_text_secondary"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/tvStatFail"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="0"
+                            android:textColor="@color/mt_error"
+                            android:textSize="24sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        style="@style/Widget.ManTou.Description"
+                        android:layout_width="wrap_content"
+                        android:layout_marginTop="0dp"
+                        android:text="最近请求" />
+
+                    <TextView
+                        android:id="@+id/tvLastTime"
+                        style="@style/Widget.ManTou.Label"
+                        android:layout_marginStart="8dp"
+                        android:gravity="end"
+                        android:text="—"
+                        android:textSize="14sp" />
+                </LinearLayout>
             </LinearLayout>
+
+            <TextView
+                style="@style/Widget.ManTou.Section"
+                android:text="最近记录" />
 
             <TextView
                 android:id="@+id/tvSubtitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="本次运行最近 30 条 AI 请求，按时间倒序展示；失败请求保留脱敏后的有限正文和请求 ID。"
-                android:textColor="@color/mt_text_secondary"
-                android:textSize="13sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="总数"
-                        android:textColor="@color/mt_text_muted"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/tvStatTotal"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="0"
-                        android:textColor="@color/mt_text_primary"
-                        android:textSize="22sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="1dp"
-                    android:layout_height="32dp"
-                    android:background="@color/mt_outline" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="成功"
-                        android:textColor="@color/mt_text_muted"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/tvStatSuccess"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="0"
-                        android:textColor="#27AE60"
-                        android:textSize="22sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="1dp"
-                    android:layout_height="32dp"
-                    android:background="@color/mt_outline" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="失败"
-                        android:textColor="@color/mt_text_muted"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/tvStatFail"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="0"
-                        android:textColor="@color/mt_error"
-                        android:textSize="22sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:text="最近一条"
-                android:textColor="@color/mt_text_muted"
-                android:textSize="11sp" />
-
-            <TextView
-                android:id="@+id/tvLastTime"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="—"
-                android:textColor="@color/mt_text_primary"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="最近记录"
-                    android:textColor="@color/mt_text_muted"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@color/mt_outline" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="点击条目展开查看请求与响应正文。"
-                android:textColor="@color/mt_text_secondary"
-                android:textSize="13sp" />
+                style="@style/Widget.ManTou.Description"
+                android:layout_marginTop="0dp"
+                android:paddingHorizontal="6dp"
+                android:text="仅展示本次运行的最近 30 条请求，点按可展开详情。失败记录保留部分脱敏正文和请求 ID。" />
 
             <TextView
                 android:id="@+id/tvEmpty"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="40dp"
+                android:layout_marginTop="56dp"
+                android:drawableTop="@drawable/ic_empty_log"
+                android:drawablePadding="16dp"
                 android:gravity="center"
-                android:text="暂无记录"
-                android:textColor="@color/mt_text_muted"
-                android:textSize="13sp"
+                android:text="暂无请求记录"
+                android:textColor="@color/mt_text_secondary"
+                android:textSize="16sp"
                 android:visibility="gone" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvLogs"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="14dp"
                 android:nestedScrollingEnabled="false"
                 android:overScrollMode="never" />
         </LinearLayout>

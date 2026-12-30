@@ -178,7 +178,7 @@ class ChatRepository(private val chatDao: ChatDao) {
      * 
      * 参数sessionId：消息所属的会话ID
      * 参数content：消息内容（文本）
-     * 参数imagePath：图片路径（可选，如果没有图片则为null）
+     * 参数imagePaths：按用户选择顺序保存全部图片，首图沿用旧字段。
      * 返回值：新插入消息的messageId（数据库自动生成的ID）
      * 
      * 实现细节：
@@ -187,20 +187,20 @@ class ChatRepository(private val chatDao: ChatDao) {
      * - 调用chatDao.insertMessage()插入数据库
      * - 返回数据库生成的messageId
      * 
-     * 为什么需要imagePath参数？
-     * - 用户可以发送纯文本消息（imagePath=null）
-     * - 用户也可以发送图片消息（imagePath=图片路径）
-     * - Repository统一处理这两种情况
      */
-    suspend fun sendUserMessage(sessionId: Long, content: String, imagePath: String? = null): Long {
+    suspend fun sendUserMessage(sessionId: Long, content: String, imagePaths: List<String>): Long {
         return chatDao.insertMessage(ChatMessageEntity(
             sessionId = sessionId,
             role = "user",
             content = content,
-            imagePath = imagePath,
+            imagePath = imagePaths.firstOrNull(),
+            additionalImagePaths = imagePaths.drop(1),
             timestamp = System.currentTimeMillis()
         ))
     }
+
+    suspend fun sendUserMessage(sessionId: Long, content: String, imagePath: String? = null): Long =
+        sendUserMessage(sessionId, content, listOfNotNull(imagePath))
 
     /**
      * 添加AI助手消息

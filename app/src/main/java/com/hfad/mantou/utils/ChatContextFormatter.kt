@@ -1,7 +1,9 @@
 package com.hfad.mantou.utils
 
 import com.hfad.mantou.data.ChatMessage
+import com.hfad.mantou.data.ChatMode
 import com.hfad.mantou.data.database.ChatMessageEntity
+import com.hfad.mantou.utils.linux.LinuxWorkspaceAttachment
 import com.hfad.mantou.utils.project.WebAppProjectFileRole
 import com.hfad.mantou.utils.project.WebAppProjectResolver
 import com.hfad.mantou.utils.project.WebAppProjectSnapshot
@@ -38,12 +40,23 @@ object ChatContextFormatter {
         ): Boolean = size > MAX_CACHE_ENTRIES
     }
 
-    fun contentForContext(message: ChatMessage): String {
+    fun contentForContext(message: ChatMessage, mode: ChatMode = ChatMode.AGENT): String {
+        if (mode == ChatMode.CHAT_ONLY) return chatText(message.role, message.content)
         return contentForContext(message.content, message.appHtmlPath)
     }
 
-    fun contentForContext(message: ChatMessageEntity): String {
+    fun contentForContext(message: ChatMessageEntity, mode: ChatMode = ChatMode.AGENT): String {
+        if (mode == ChatMode.CHAT_ONLY) return chatText(message.role, message.content)
         return contentForContext(message.content, message.appHtmlPath)
+    }
+
+    private fun chatText(role: String, content: String): String {
+        if (role == ChatMessage.ROLE_ASSISTANT) return LinuxWorkspaceAttachment.splitMessage(content).text
+        val marker = "\n\n工作区附件\n"
+        val start = content.lastIndexOf(marker)
+        if (start < 0) return content
+        val paths = content.substring(start + marker.length)
+        return if (paths.lines().all { it.startsWith("- `/") && it.endsWith('`') }) content.take(start) else content
     }
 
     fun contentForContext(content: String, appHtmlPath: String?): String {

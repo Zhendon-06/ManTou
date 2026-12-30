@@ -9,23 +9,17 @@
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:background="@color/mt_background"
-        app:navigationIcon="@drawable/ic_arrow_back"
-        app:navigationIconTint="@color/mt_text_primary"
-        app:title="设置"
-        app:titleCentered="true"
-        app:titleTextColor="@color/mt_text_primary"
-        app:titleTextAppearance="@style/TextAppearance.Material3.TitleMedium" />
+        style="@style/Widget.ManTou.Toolbar"
+        app:title="设置" />
 
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:scrollbarStyle="outsideOverlay"
         android:clipToPadding="false"
         android:overScrollMode="never"
-        android:paddingHorizontal="14dp"
+        android:paddingHorizontal="@dimen/mt_page_gutter"
         android:paddingBottom="16dp">
 
         <LinearLayout
@@ -33,434 +27,200 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+            <TextView
+                style="@style/Widget.ManTou.Section"
                 android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="模型与记忆"
-                    android:textColor="@color/mt_text_muted"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@color/mt_outline" />
-            </LinearLayout>
+                android:text="模型与工作区" />
 
             <LinearLayout
-                android:id="@+id/rowModelConfig"
-                android:layout_width="match_parent"
-                android:layout_height="66dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_package_empty"
-                    app:tint="@color/mt_text_primary" />
+                style="@style/Widget.ManTou.Panel">
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:gravity="center_vertical"
-                    android:orientation="vertical">
+                    style="@style/Widget.ManTou.Row"
+                    android:id="@+id/rowModelConfig">
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="模型配置"
-                        android:textColor="@color/mt_text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                    <ImageView
+                        style="@style/Widget.ManTou.RowIcon"
+                        android:src="@drawable/ic_appbar_bot" />
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:text="配置模型地址、密钥与模型列表"
-                        android:textColor="@color/mt_text_secondary"
-                        android:textSize="11sp" />
+                    <LinearLayout style="@style/Widget.ManTou.RowText">
+
+                        <TextView
+                            style="@style/Widget.ManTou.Label"
+                            android:text="模型配置" />
+
+                        <TextView
+                            style="@style/Widget.ManTou.Description"
+                            android:text="管理服务商、密钥和模型列表" />
+                    </LinearLayout>
+
+                    <ImageView style="@style/Widget.ManTou.RowArrow" />
                 </LinearLayout>
 
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/ic_chevron_right" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginStart="38dp"
-                android:background="@color/mt_outline" />
-
-            <LinearLayout
-                android:id="@+id/rowOnlineSearch"
-                android:layout_width="match_parent"
-                android:layout_height="66dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_search_outline"
-                    app:tint="@color/mt_text_primary" />
+                <View style="@style/Widget.ManTou.RowDivider" />
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:gravity="center_vertical"
-                    android:orientation="vertical">
+                    style="@style/Widget.ManTou.Row"
+                    android:id="@+id/rowOnlineSearch">
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/online_search_title"
-                        android:textColor="@color/mt_text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                    <ImageView
+                        style="@style/Widget.ManTou.RowIcon"
+                        android:src="@drawable/ic_search_outline" />
 
-                    <TextView
-                        android:id="@+id/onlineSearchSummary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:textColor="@color/mt_text_secondary"
-                        android:textSize="11sp" />
+                    <LinearLayout style="@style/Widget.ManTou.RowText">
+
+                        <TextView
+                            style="@style/Widget.ManTou.Label"
+                            android:text="@string/online_search_title" />
+
+                        <TextView
+                            style="@style/Widget.ManTou.Description"
+                            android:id="@+id/onlineSearchSummary" />
+                    </LinearLayout>
+
+                    <ImageView style="@style/Widget.ManTou.RowArrow" />
                 </LinearLayout>
 
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_chevron_right" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginStart="38dp"
-                android:background="@color/mt_outline" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="66dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_search_outline"
-                    android:visibility="invisible" />
+                <View style="@style/Widget.ManTou.RowDivider" />
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    style="@style/Widget.ManTou.Row"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:foreground="@null">
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:labelFor="@id/linuxWorkspaceSwitch"
-                        android:text="@string/linux_workspace_title"
-                        android:textColor="@color/mt_text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                    <ImageView
+                        style="@style/Widget.ManTou.RowIcon"
+                        android:src="@drawable/ic_terminal" />
 
-                    <TextView
-                        android:id="@+id/linuxWorkspaceSummary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:text="@string/linux_workspace_summary"
-                        android:textColor="@color/mt_text_secondary"
-                        android:textSize="11sp" />
+                    <LinearLayout style="@style/Widget.ManTou.RowText">
+
+                        <TextView
+                            style="@style/Widget.ManTou.Label"
+                            android:labelFor="@id/linuxWorkspaceSwitch"
+                            android:text="@string/linux_workspace_title" />
+
+                        <TextView
+                            style="@style/Widget.ManTou.Description"
+                            android:id="@+id/linuxWorkspaceSummary"
+                            android:text="@string/linux_workspace_summary" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/linuxWorkspaceSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:contentDescription="@string/linux_workspace_title" />
                 </LinearLayout>
 
-                <com.google.android.material.switchmaterial.SwitchMaterial
-                    android:id="@+id/linuxWorkspaceSwitch"
-                    android:layout_width="wrap_content"
-                    android:layout_height="48dp"
-                    android:contentDescription="@string/linux_workspace_title" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginStart="38dp"
-                android:background="@color/mt_outline" />
-
-            <LinearLayout
-                android:id="@+id/rowWorkspaceMemory"
-                android:layout_width="match_parent"
-                android:layout_height="66dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_folder_outline"
-                    app:tint="@color/mt_text_primary" />
+                <View style="@style/Widget.ManTou.RowDivider" />
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:gravity="center_vertical"
-                    android:orientation="vertical">
+                    style="@style/Widget.ManTou.Row"
+                    android:id="@+id/rowWorkspaceMemory">
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Workspace 记忆设置"
-                        android:textColor="@color/mt_text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                    <ImageView
+                        style="@style/Widget.ManTou.RowIcon"
+                        android:src="@drawable/ic_folder_outline" />
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:text="编辑 CHAT、SOUL、MEMORY 三个文件"
-                        android:textColor="@color/mt_text_secondary"
-                        android:textSize="11sp" />
+                    <LinearLayout style="@style/Widget.ManTou.RowText">
+
+                        <TextView
+                            style="@style/Widget.ManTou.Label"
+                            android:text="工作区记忆" />
+
+                        <TextView
+                            style="@style/Widget.ManTou.Description"
+                            android:text="编辑系统提示词和长期记忆" />
+                    </LinearLayout>
+
+                    <ImageView style="@style/Widget.ManTou.RowArrow" />
                 </LinearLayout>
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/ic_chevron_right" />
             </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="体验与外观"
-                    android:textColor="@color/mt_text_muted"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@color/mt_outline" />
-            </LinearLayout>
+            <TextView
+                style="@style/Widget.ManTou.Section"
+                android:text="外观与通知" />
 
             <LinearLayout
-                android:id="@+id/rowAppearance"
-                android:layout_width="match_parent"
-                android:layout_height="66dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_input_image"
-                    app:tint="@color/mt_text_primary" />
+                style="@style/Widget.ManTou.Panel">
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:gravity="center_vertical"
-                    android:orientation="vertical">
+                    style="@style/Widget.ManTou.Row"
+                    android:id="@+id/rowAppearance">
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="外观设置"
-                        android:textColor="@color/mt_text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                    <ImageView
+                        style="@style/Widget.ManTou.RowIcon"
+                        android:src="@drawable/ic_input_image" />
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:text="设置聊天与 Workspace 背景壁纸"
-                        android:textColor="@color/mt_text_secondary"
-                        android:textSize="11sp" />
+                    <LinearLayout style="@style/Widget.ManTou.RowText">
+
+                        <TextView
+                            style="@style/Widget.ManTou.Label"
+                            android:text="外观设置" />
+
+                        <TextView
+                            style="@style/Widget.ManTou.Description"
+                            android:text="调整壁纸、聊天字号和文字颜色" />
+                    </LinearLayout>
+
+                    <ImageView style="@style/Widget.ManTou.RowArrow" />
                 </LinearLayout>
 
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/ic_chevron_right" />
-            </LinearLayout>
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginStart="38dp"
-                android:background="@color/mt_outline" />
-
-            <LinearLayout
-                android:id="@+id/rowTaskProgressNotifications"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="66dp"
-                android:paddingVertical="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_web_app_notification"
-                    app:tint="@color/mt_text_primary" />
+                <View style="@style/Widget.ManTou.RowDivider" />
 
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    style="@style/Widget.ManTou.Row"
+                    android:id="@+id/rowTaskProgressNotifications">
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/task_progress_notification_settings"
-                        android:textColor="@color/mt_text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                    <ImageView
+                        style="@style/Widget.ManTou.RowIcon"
+                        android:src="@drawable/ic_bell_outline" />
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:text="@string/task_progress_notification_settings_description"
-                        android:textColor="@color/mt_text_secondary"
-                        android:textSize="11sp" />
+                    <LinearLayout style="@style/Widget.ManTou.RowText">
+
+                        <TextView
+                            style="@style/Widget.ManTou.Label"
+                            android:text="@string/task_progress_notification_settings" />
+
+                        <TextView
+                            style="@style/Widget.ManTou.Description"
+                            android:text="@string/task_progress_notification_settings_description" />
+                    </LinearLayout>
+
+                    <ImageView style="@style/Widget.ManTou.RowArrow" />
                 </LinearLayout>
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_chevron_right" />
             </LinearLayout>
 
+            <TextView
+                style="@style/Widget.ManTou.Section"
+                android:text="开发者选项" />
+
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                style="@style/Widget.ManTou.Panel">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="开发者选项"
-                    android:textColor="@color/mt_text_muted"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                <LinearLayout
+                    style="@style/Widget.ManTou.Row"
+                    android:id="@+id/logpage">
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@color/mt_outline" />
+                    <ImageView
+                        style="@style/Widget.ManTou.RowIcon"
+                        android:src="@drawable/ic_file_outline" />
+
+                    <LinearLayout style="@style/Widget.ManTou.RowText">
+
+                        <TextView
+                            style="@style/Widget.ManTou.Label"
+                            android:text="请求日志" />
+
+                        <TextView
+                            style="@style/Widget.ManTou.Description"
+                            android:text="查看最近的模型请求与响应" />
+                    </LinearLayout>
+
+                    <ImageView style="@style/Widget.ManTou.RowArrow" />
+                </LinearLayout>
             </LinearLayout>
-            <LinearLayout
-            android:id="@+id/logpage"
-            android:layout_width="match_parent"
-            android:layout_height="66dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackground"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <ImageView
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_input_image"
-                app:tint="@color/mt_text_primary" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="12dp"
-                android:layout_weight="1"
-                android:gravity="center_vertical"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="请求日志"
-                    android:textColor="@color/mt_text_primary"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="详细的网络请求日志"
-                    android:textColor="@color/mt_text_secondary"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <ImageView
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:src="@drawable/ic_chevron_right" />
-        </LinearLayout>
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

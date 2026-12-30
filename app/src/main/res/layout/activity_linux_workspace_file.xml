@@ -9,24 +9,16 @@
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        app:navigationContentDescription="@string/linux_file_back"
-        app:navigationIcon="@drawable/ic_arrow_back"
-        app:navigationIconTint="@color/mt_text_primary"
-        app:titleCentered="true"
-        app:titleTextAppearance="@style/TextAppearance.Material3.TitleMedium"
-        app:titleTextColor="@color/mt_text_primary" />
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/mt_outline" />
+        style="@style/Widget.ManTou.Toolbar"
+        app:navigationContentDescription="@string/linux_file_back" />
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:clipChildren="false"
+        android:layout_marginHorizontal="@dimen/mt_page_gutter"
+        android:layout_marginBottom="16dp"
+        android:clipToOutline="true"
+        android:background="@drawable/bg_settings_panel"
         android:layout_weight="1">
 
         <EditText
@@ -38,7 +30,8 @@
             android:gravity="top|start"
             android:importantForAutofill="no"
             android:inputType="textMultiLine|textNoSuggestions"
-            android:padding="18dp"
+            android:padding="16dp"
+            android:lineSpacingExtra="3dp"
             android:saveEnabled="false"
             android:scrollbars="vertical"
             android:textColor="@color/mt_text_primary"

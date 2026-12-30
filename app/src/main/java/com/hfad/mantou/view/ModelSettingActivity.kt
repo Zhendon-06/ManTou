@@ -14,8 +14,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnNextLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -114,20 +112,13 @@ class ModelSettingActivity : AppCompatActivity() {
     }
 
     private fun applyInsets() {
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
-            val ime = WindowInsetsCompat.Type.ime()
-            val contentInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars() or ime)
-            val keyboardShrankViewport = insets.isVisible(ime) && contentInsets.bottom > v.paddingBottom
-            v.setPadding(contentInsets.left, contentInsets.top, contentInsets.right, contentInsets.bottom)
-            if (keyboardShrankViewport) {
-                rvModelList.doOnNextLayout { list ->
-                    val input = list.findFocus() as? TextInputEditText ?: return@doOnNextLayout
-                    val bounds = Rect()
-                    input.getDrawingRect(bounds)
-                    input.requestRectangleOnScreen(bounds, true)
-                }
+        applyPageInsets(findViewById(R.id.main)) {
+            rvModelList.doOnNextLayout { list ->
+                val input = list.findFocus() as? TextInputEditText ?: return@doOnNextLayout
+                val bounds = Rect()
+                input.getDrawingRect(bounds)
+                input.requestRectangleOnScreen(bounds, true)
             }
-            insets
         }
     }
 

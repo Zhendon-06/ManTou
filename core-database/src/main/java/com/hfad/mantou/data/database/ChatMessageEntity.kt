@@ -5,6 +5,9 @@ import androidx.room.ColumnInfo
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
+import org.json.JSONArray
 
 /**
  * 聊天消息实体
@@ -38,8 +41,26 @@ data class ChatMessageEntity(
     val appHtmlPath: String? = null,
 
     @ColumnInfo(defaultValue = "NULL")
-    val executionDetailsJson: String? = null
-)
+    val executionDetailsJson: String? = null,
+
+    @field:TypeConverters(ImagePathConverter::class)
+    @ColumnInfo(defaultValue = "'[]'")
+    val additionalImagePaths: List<String> = emptyList()
+) {
+    val imagePaths: List<String> get() = listOfNotNull(imagePath) + additionalImagePaths
+}
+
+class ImagePathConverter {
+    @TypeConverter
+    fun encode(paths: List<String>): String = if (paths.isEmpty()) "[]" else JSONArray(paths).toString()
+
+    @TypeConverter
+    fun decode(json: String): List<String> {
+        if (json == "[]") return emptyList()
+        val paths = JSONArray(json)
+        return List(paths.length()) { paths.getString(it) }
+    }
+}
 
 
 

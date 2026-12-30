@@ -67,6 +67,7 @@ internal const val COMPOSER_PREVIEW_TAG = "com.hfad.mantou:id/composerPreview"
 
 internal class ChatComposerState {
     var compact by mutableStateOf(false)
+    var showWorkspace by mutableStateOf(true)
     var showShell by mutableStateOf(false)
     var workspaceLabel by mutableStateOf("工作区 · 根目录")
     var workspacePath by mutableStateOf("")
@@ -130,8 +131,10 @@ internal fun ChatComposer(
         val fullEditorWidth = (maxWidth - outerMargin * 2).coerceAtLeast(0.dp)
         Layout(content = {
             EditorCapsule(state, nativeEditor, fullEditorWidth, progress, color, secondary, onEdit)
-            WorkspaceCapsule(state, progress, color, secondary, onWorkspace)
-            if (state.showShell) ShellCapsule(progress, color, secondary, onShell)
+            if (state.showWorkspace) {
+                WorkspaceCapsule(state, progress, color, secondary, onWorkspace)
+                if (state.showShell) ShellCapsule(progress, color, secondary, onShell)
+            }
         }) { children, constraints ->
             val width = constraints.maxWidth
             val margin = outerMargin.roundToPx()
@@ -148,22 +151,23 @@ internal fun ChatComposer(
             // Create horizontal clearance before the side capsules enter the editor's row.
             val widthFraction = FastOutSlowInEasing.transform((fraction / 0.64f).coerceIn(0f, 1f))
             val rowFraction = ((fraction - 0.58f) / 0.42f).coerceIn(0f, 1.025f)
-            val editorStart = (widthFraction * (side + gap)).roundToInt()
+            val editorStart = if (children.size > 1) (widthFraction * (side + gap)).roundToInt() else 0
             val editorEnd = if (shell == null) 0 else editorStart
             val editorWidth = (available - editorStart - editorEnd).coerceAtLeast(0)
             val editor = children[0].measure(Constraints.fixedWidth(editorWidth))
-            val workspace = children[1].measure(Constraints.fixed(lerp(expandedWorkspaceWidth, side, widthFraction), side))
+            val workspace = children.getOrNull(1)?.measure(Constraints.fixed(lerp(expandedWorkspaceWidth, side, widthFraction), side))
             val terminal = shell?.measure(Constraints.fixed(lerp(expandedShellWidth, side, widthFraction), side))
             val rowOffset = ((editor.height + gap) * (1f - rowFraction)).roundToInt()
             // Keep the Android host at a stable size while Compose moves the capsules inside it.
             // Resizing the host every frame would also remeasure the chat list and its bottom inset.
-            val bottom = if (compact && fraction == 1f) side else editor[expandedEditorHeight] + gap + side
+            val bottom = if (compact && fraction == 1f) side
+                else editor[expandedEditorHeight] + (if (workspace == null) 0 else gap + side)
 
             val shadowTop = shadowHeadroom.roundToPx()
             layout(width, bottom + shadowTop + bottomMargin.roundToPx()) {
                 val rowTop = bottom + shadowTop - side - rowOffset
                 editor.placeRelative(margin + editorStart, bottom + shadowTop - editor.height)
-                workspace.placeRelative(margin, rowTop)
+                workspace?.placeRelative(margin, rowTop)
                 terminal?.placeRelative(width - margin - terminal.width, rowTop)
             }
         }

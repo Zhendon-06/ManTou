@@ -1,0 +1,4 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="@dimen/mt_panel_radius" />
+    <stroke android:width="3dp" android:color="@color/mt_surface" />
+</shape>

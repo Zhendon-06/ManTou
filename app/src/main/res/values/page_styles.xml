@@ -1,0 +1,165 @@
+<resources>
+    <dimen name="mt_page_gutter">16dp</dimen>
+    <dimen name="mt_panel_radius">22dp</dimen>
+    <dimen name="mt_field_radius">16dp</dimen>
+
+    <style name="TextAppearance.ManTou.Title" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:textSize">18sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/mt_text_primary</item>
+    </style>
+
+    <style name="Widget.ManTou.Toolbar" parent="Widget.ManTou.Capsule.Small">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">52dp</item>
+        <item name="android:layout_marginHorizontal">@dimen/mt_page_gutter</item>
+        <item name="android:layout_marginTop">8dp</item>
+        <item name="android:layout_marginBottom">12dp</item>
+        <item name="android:clipToOutline">true</item>
+        <item name="navigationIcon">@drawable/ic_arrow_back</item>
+        <item name="navigationIconTint">@color/mt_text_primary</item>
+        <item name="navigationContentDescription">@string/mt_back</item>
+        <item name="titleCentered">true</item>
+        <item name="titleTextAppearance">@style/TextAppearance.ManTou.Title</item>
+        <item name="titleTextColor">@color/mt_text_primary</item>
+    </style>
+
+    <style name="Widget.ManTou.Section" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">18dp</item>
+        <item name="android:layout_marginBottom">10dp</item>
+        <item name="android:paddingHorizontal">6dp</item>
+        <item name="android:textColor">@color/mt_text_secondary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:accessibilityHeading">true</item>
+    </style>
+
+    <style name="Widget.ManTou.Panel" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:background">@drawable/bg_settings_panel</item>
+        <item name="android:clipToOutline">true</item>
+    </style>
+
+    <style name="Widget.ManTou.Row" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">72dp</item>
+        <item name="android:paddingHorizontal">16dp</item>
+        <item name="android:paddingVertical">12dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:foreground">?attr/selectableItemBackground</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="Widget.ManTou.RowIcon" parent="">
+        <item name="android:layout_width">24dp</item>
+        <item name="android:layout_height">24dp</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="tint">@color/mt_text_primary</item>
+    </style>
+
+    <style name="Widget.ManTou.RowArrow" parent="Widget.ManTou.RowIcon">
+        <item name="android:layout_width">18dp</item>
+        <item name="android:layout_height">18dp</item>
+        <item name="android:src">@drawable/ic_chevron_right</item>
+        <item name="tint">@color/mt_text_muted</item>
+    </style>
+
+    <style name="Widget.ManTou.RowDivider" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:layout_marginStart">54dp</item>
+        <item name="android:layout_marginEnd">16dp</item>
+        <item name="android:background">@color/mt_outline</item>
+    </style>
+
+    <style name="Widget.ManTou.RowText" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">14dp</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <style name="Widget.ManTou.Label" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">@color/mt_text_primary</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <style name="Widget.ManTou.Description" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/mt_text_secondary</item>
+    </style>
+
+    <style name="Widget.ManTou.Action" parent="Widget.ManTou.Capsule.Small">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingHorizontal">18dp</item>
+        <item name="android:paddingVertical">8dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clipToOutline">true</item>
+        <item name="android:foreground">?attr/selectableItemBackground</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/mt_capsule_button_text</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <style name="Widget.ManTou.IconAction" parent="Widget.ManTou.Capsule.Small">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:padding">13dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clipToOutline">true</item>
+        <item name="android:foreground">?attr/selectableItemBackground</item>
+        <item name="tint">@color/mt_text_primary</item>
+    </style>
+
+    <style name="Widget.ManTou.Field" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="boxBackgroundColor">@color/mt_surface</item>
+        <item name="boxCornerRadiusBottomEnd">@dimen/mt_field_radius</item>
+        <item name="boxCornerRadiusBottomStart">@dimen/mt_field_radius</item>
+        <item name="boxCornerRadiusTopEnd">@dimen/mt_field_radius</item>
+        <item name="boxCornerRadiusTopStart">@dimen/mt_field_radius</item>
+        <item name="boxStrokeColor">@color/mt_field_stroke</item>
+        <item name="boxStrokeWidthFocused">1dp</item>
+        <item name="endIconTint">@color/mt_text_secondary</item>
+        <item name="hintTextColor">@color/mt_primary_dark</item>
+        <item name="android:textColorHint">@color/mt_text_secondary</item>
+    </style>
+
+    <style name="Widget.ManTou.Document" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">210dp</item>
+        <item name="android:layout_marginTop">8dp</item>
+        <item name="android:background">@drawable/bg_settings_panel</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:gravity">top|start</item>
+        <item name="android:inputType">textMultiLine|textNoSuggestions</item>
+        <item name="android:nestedScrollingEnabled">true</item>
+        <item name="android:padding">16dp</item>
+        <item name="android:scrollbars">vertical</item>
+        <item name="android:lineSpacingExtra">3dp</item>
+        <item name="android:textColor">@color/mt_text_primary</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+</resources>

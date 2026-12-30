@@ -18,7 +18,7 @@ import java.text.NumberFormat
 
 internal class ChatExecutionRenderer(
     private val binding: ItemChatAssistantBinding,
-    private val expandedRows: MutableMap<Long, MutableSet<Long>>,
+    private val rowOverrides: MutableMap<Pair<Long, Long>, Boolean>,
     private val collapsedGroups: MutableMap<Long, MutableSet<Long>>
 ) {
     private val panel = binding.executionPanel
@@ -102,8 +102,18 @@ internal class ChatExecutionRenderer(
             }
         }
         if (details != null) {
-            if (details.modelText.isNotBlank()) addRow(details.turnId, 0L, "模型思考", details.modelText)
+            val hasThinking = details.modelText.isNotBlank()
+            if (hasThinking && !details.chatOnly) {
+                addRow(details.turnId, THINKING_ROW_ID, "模型思考", details.modelText)
+            }
             finishGroup(details.turnId)
+            if (hasThinking && details.chatOnly) {
+                // Keep streaming text in the chat viewport, outside the height-limited tool list.
+                bindRow(
+                    panel, index++, details.turnId, THINKING_ROW_ID, "模型思考", details.modelText,
+                    failed = false, expandedByDefault = true
+                )
+            }
         }
         if (panel.childCount > index) panel.removeViews(index, panel.childCount - index)
         panel.isVisible = index > 0
@@ -126,7 +136,8 @@ internal class ChatExecutionRenderer(
         id: Long,
         title: String,
         body: String,
-        failed: Boolean
+        failed: Boolean,
+        expandedByDefault: Boolean = false
     ) {
         val row = rowAt(parent, index, id) { ItemChatExecutionRowBinding.inflate(inflater, parent, false).root }
         val ui = ItemChatExecutionRowBinding.bind(row)
@@ -147,18 +158,17 @@ internal class ChatExecutionRenderer(
             if (expanded && ui.sectionDetails.text != body) ui.sectionDetails.text = body
             ViewCompat.setStateDescription(ui.sectionHeader, if (expanded) "已展开" else "已收起")
         }
-        showDetails(expandedRows[turnId]?.contains(id) == true)
+        val key = turnId to id
+        showDetails(rowOverrides[key] ?: expandedByDefault)
         ui.sectionHeader.setOnClickListener {
             val expanded = !ui.sectionDetails.isVisible
-            if (expanded) {
-                expandedRows.getOrPut(turnId, ::mutableSetOf).add(id)
-            } else {
-                expandedRows[turnId]?.let {
-                    it.remove(id)
-                    if (it.isEmpty()) expandedRows.remove(turnId)
-                }
-            }
+            if (expanded == expandedByDefault) rowOverrides.remove(key)
+            else rowOverrides[key] = expanded
             showDetails(expanded)
         }
+    }
+
+    private companion object {
+        const val THINKING_ROW_ID = 0L
     }
 }
